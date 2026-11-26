@@ -1,0 +1,65 @@
+"use client";
+
+import { Users } from "lucide-react";
+import { MemberSearchSelect } from "@/components/nominate/MemberSearchSelect";
+import type { ServerMember } from "@/types/database";
+
+interface DuoSearchSelectProps {
+  member1: ServerMember | null;
+  member2: ServerMember | null;
+  onChange: (m1: ServerMember | null, m2: ServerMember | null) => void;
+  disabled?: boolean;
+}
+
+export function DuoSearchSelect({
+  member1,
+  member2,
+  onChange,
+  disabled = false,
+}: DuoSearchSelectProps) {
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Member 1
+          </label>
+          <MemberSearchSelect
+            value={member1}
+            onSelect={(m) => onChange(m, member2)}
+            excludeDiscordId={member2?.discord_id ?? null}
+            placeholder="Select first member..."
+            disabled={disabled}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Member 2
+          </label>
+          <MemberSearchSelect
+            value={member2}
+            onSelect={(m) => onChange(member1, m)}
+            excludeDiscordId={member1?.discord_id ?? null}
+            placeholder="Select second member..."
+            disabled={disabled}
+          />
+        </div>
+      </div>
+
+      {member1 && member2 && (
+        <div className="inline-flex items-center gap-2 rounded-lg border border-fuchsia-400/30 bg-fuchsia-500/10 px-3 py-1.5 text-xs text-fuchsia-200">
+          <Users className="h-3.5 w-3.5" />
+          <span>
+            Pair normalized automatically:{" "}
+            <strong>
+              {[member1, member2]
+                .sort((a, b) => a.discord_id.localeCompare(b.discord_id))
+                .map((m) => m.display_name)
+                .join(" × ")}
+            </strong>
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}

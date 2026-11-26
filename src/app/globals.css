@@ -1,0 +1,128 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-jakarta: "Plus Jakarta Sans";
+  --font-inter: "Inter";
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: #09090e;
+    color: #f8fafc;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #09090e;
+    color: #f8fafc;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+}
+
+@layer utilities {
+  .glass-card {
+    background: linear-gradient(
+      145deg,
+      rgba(22, 22, 37, 0.72) 0%,
+      rgba(12, 12, 20, 0.88) 100%
+    );
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  }
+
+  .glass-card-gold {
+    background: linear-gradient(
+      145deg,
+      rgba(34, 28, 16, 0.78) 0%,
+      rgba(12, 12, 20, 0.92) 100%
+    );
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(212, 175, 55, 0.35);
+    box-shadow: 0 18px 45px rgba(212, 175, 55, 0.12);
+  }
+
+  .cosmo-holo-text {
+    background: linear-gradient(
+      115deg,
+      #f8fafc 0%,
+      #cbd5e1 20%,
+      #f5df96 42%,
+      #e2e8f0 64%,
+      #d4af37 82%,
+      #ffffff 100%
+    );
+    background-size: 200% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: cosmo-holo 6s ease infinite;
+  }
+
+  .cosmo-silver-border {
+    position: relative;
+    background: linear-gradient(
+      135deg,
+      rgba(226, 232, 240, 0.25),
+      rgba(148, 163, 184, 0.08),
+      rgba(212, 175, 55, 0.25)
+    );
+  }
+
+  .btn-gold {
+    background: linear-gradient(135deg, #f5df96 0%, #d4af37 50%, #aa8a24 100%);
+    color: #09090e;
+    font-weight: 700;
+    box-shadow: 0 8px 24px rgba(212, 175, 55, 0.28);
+    transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.2s ease;
+  }
+
+  .btn-gold:hover:not(:disabled) {
+    filter: brightness(1.06);
+    box-shadow: 0 10px 30px rgba(212, 175, 55, 0.45);
+    transform: translateY(-1px);
+  }
+
+  .btn-gold:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .holo-sheen {
+    background: linear-gradient(
+      125deg,
+      transparent 20%,
+      rgba(255, 255, 255, 0.07) 40%,
+      rgba(212, 175, 55, 0.14) 50%,
+      rgba(186, 230, 253, 0.08) 60%,
+      transparent 80%
+    );
+    background-size: 200% 200%;
+    animation: cosmo-holo 7s ease infinite;
+  }
+}
+
+/* Custom sleek dark scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #09090e;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(212, 175, 55, 0.28);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 175, 55, 0.5);
+}

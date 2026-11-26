@@ -1,0 +1,117 @@
+export type EventPhase =
+  | "PHASE_1_NOMINATION"
+  | "PHASE_2_SHORTLISTING"
+  | "PHASE_3_VOTING"
+  | "PHASE_4_BLIND"
+  | "PHASE_5_CEREMONY";
+
+export type CategoryType = "MEMBER" | "DUO" | "CUSTOM";
+
+export type CategoryTier = "TIER_1" | "TIER_2" | "TIER_3";
+
+export interface SiteSettings {
+  id: number;
+  current_phase: EventPhase;
+  phase_end_at: string | null;
+  auto_transition: boolean;
+  show_live_percentages: boolean;
+  ceremony_title: string;
+  announcement_banner: string | null;
+  updated_at: string;
+}
+
+export interface Category {
+  id: number;
+  slug: string;
+  name: string;
+  description: string;
+  tier: CategoryTier;
+  category_type: CategoryType;
+  sort_order: number;
+}
+
+export interface ServerMember {
+  discord_id: string;
+  username: string;
+  display_name: string;
+  avatar_url: string | null;
+  joined_year: number | null;
+  is_bot: boolean;
+  synced_at: string;
+}
+
+export interface Nomination {
+  id: string;
+  category_id: number;
+  nominator_discord_id: string;
+  target_discord_id: string | null;
+  duo_member_1_id: string | null;
+  duo_member_2_id: string | null;
+  duo_pair_key: string | null;
+  custom_value: string | null;
+  custom_normalized: string | null;
+  reason: string | null;
+  created_at: string;
+  updated_at: string;
+  target_member?: ServerMember | null;
+  duo_member_1?: ServerMember | null;
+  duo_member_2?: ServerMember | null;
+}
+
+export interface OfficialNominee {
+  id: string;
+  category_id: number;
+  nominee_type: CategoryType;
+  target_discord_id: string | null;
+  duo_member_1_id: string | null;
+  duo_member_2_id: string | null;
+  duo_pair_key: string | null;
+  display_name: string;
+  subtitle: string | null;
+  avatar_url: string | null;
+  secondary_avatar_url: string | null;
+  campaign_quote: string | null;
+  nomination_count: number;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  vote_percentage?: number;
+  vote_count?: number;
+}
+
+export interface Vote {
+  id: string;
+  category_id: number;
+  nominee_id: string;
+  voter_discord_id: string;
+  vote_date: string;
+  created_at: string;
+}
+
+export interface DailyBallot {
+  id: string;
+  voter_discord_id: string;
+  vote_date: string;
+  categories_voted: number;
+  receipt_code: string;
+  created_at: string;
+}
+
+export interface SessionContextData {
+  isAuthenticated: boolean;
+  discordId: string | null;
+  isVerifiedMember: boolean;
+  isAdmin: boolean;
+  member: ServerMember | null;
+  authProfile: {
+    username: string;
+    display_name: string;
+    avatar_url: string | null;
+  } | null;
+}
+
+export interface CustomSuggestion {
+  custom_normalized: string;
+  label: string;
+  count: number;
+}
