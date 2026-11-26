@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Check, Search, Sparkles, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, Loader2, Search, Sparkles, X } from "lucide-react";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { cn } from "@/lib/utils";
 import type { ServerMember } from "@/types/database";
@@ -19,18 +19,22 @@ interface MemberSearchSelectProps {
 export function MemberSearchSelect({
   value,
   onSelect,
-  placeholder = "Search display name or @username...",
+  placeholder = "Search display name, @username, or Discord ID...",
   highlight2026Rookie = false,
   excludeDiscordId = null,
-  excludeDiscordIds = [],
+  excludeDiscordIds,
   disabled = false,
 }: MemberSearchSelectProps) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
-  const [results, setResults] = useState<ServerMember[]>([]);
-  const [loading, setLoading] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [rawResults, setRawResults] = useState<ServerMember[]>([]);
+  const [isFetching, setIsFetching] = useState(false);
+  const [hasCompletedFetch, setHasCompletedFetch] = useState(false);
 
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const requestIdRef = useRef(0);
+
+  // Close dropdown on outside click
   useEffect(() => {
     const onClickOutside = (e: MouseEvent) => {
       if (
@@ -44,32 +48,64 @@ export function MemberSearchSelect({
     return () => document.removeEventListener("mousedown", onClickOutside);
   }, []);
 
+  // Serialize exclusions into a primitive key so parent re-renders never re-trigger fetches
+  const excludeKey = useMemo(() => {
+    const ids = new Set<string>(excludeDiscordIds ?? []);
+    if (excludeDiscordId) ids.add(excludeDiscordId);
+    return Array.from(ids).sort().join(",");
+  }, [excludeDiscordId, excludeDiscordIds]);
+
+  // Filter exclusions purely on the client without triggering network requests
+  const visibleResults = useMemo(() => {
+    if (!excludeKey) return rawResults;
+    const excludedSet = new Set(excludeKey.split(",").filter(Boolean));
+    return rawResults.filter((m) => !excludedSet.has(m.discord_id));
+  }, [rawResults, excludeKey]);
+
+  // Debounced search with AbortController + monotonic requestIdRef
   useEffect(() => {
-    if (!open) return;
+    if (!open || disabled) return;
+
+    const reqId = ++requestIdRef.current;
+    const controller = new AbortController();
+    setIsFetching(true);
+
     const timer = window.setTimeout(async () => {
-      setLoading(true);
       try {
         const params = new URLSearchParams();
-        if (query.trim()) params.set("q", query.trim());
+        const trimmed = query.trim();
+        if (trimmed) params.set("q", trimmed);
         params.set("limit", "20");
-        const res = await fetch(`/api/members/search?${params.toString()}`);
-        if (res.ok) {
-          const data = await res.json();
-          const list = (data.members ?? []) as ServerMember[];
-          const excluded = new Set<string>(excludeDiscordIds);
-          if (excludeDiscordId) excluded.add(excludeDiscordId);
-          setResults(
-            excluded.size > 0
-              ? list.filter((m) => !excluded.has(m.discord_id))
-              : list
-          );
+
+        const res = await fetch(`/api/members/search?${params.toString()}`, {
+          signal: controller.signal,
+        });
+
+        if (!res.ok) return;
+        const data = await res.json();
+
+        // Only apply results if this is still the latest active request
+        if (reqId === requestIdRef.current) {
+          setRawResults((data.members ?? []) as ServerMember[]);
+          setHasCompletedFetch(true);
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
         }
       } finally {
-        setLoading(false);
+        if (reqId === requestIdRef.current) {
+          setIsFetching(false);
+          setHasCompletedFetch(true);
+        }
       }
-    }, 180);
-    return () => window.clearTimeout(timer);
-  }, [query, open, excludeDiscordId, excludeDiscordIds]);
+    }, 220);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, open, disabled]);
 
   if (value) {
     return (
@@ -125,34 +161,30 @@ export function MemberSearchSelect({
           onFocus={() => setOpen(true)}
           onChange={(e) => {
             setQuery(e.target.value);
-            setOpen(true);
+            if (!open) setOpen(true);
           }}
           placeholder={placeholder}
-          className="w-full rounded-xl border border-white/15 bg-black/40 pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-gold-400/60 focus:outline-none focus:ring-1 focus:ring-gold-400/40 disabled:opacity-50"
+          className="w-full rounded-xl border border-white/15 bg-black/40 pl-10 pr-9 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-gold-400/60 focus:outline-none focus:ring-1 focus:ring-gold-400/40 disabled:opacity-50"
         />
+        {isFetching && open && (
+          <Loader2 className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-gold-300" />
+        )}
       </div>
 
       {open && !disabled && (
         <div className="absolute left-0 right-0 z-30 mt-2 max-h-64 overflow-y-auto rounded-xl border border-white/15 bg-[#12121D] p-1.5 shadow-2xl">
-          {loading ? (
-            <div className="px-3 py-4 text-center text-xs text-slate-400">
-              Searching MYWAV members...
-            </div>
-          ) : results.length === 0 ? (
-            <div className="px-3 py-4 text-center text-xs text-slate-400">
-              No matching Discord members found.
-            </div>
-          ) : (
-            results.map((member) => (
+          {visibleResults.length > 0 ? (
+            visibleResults.map((member) => (
               <button
                 key={member.discord_id}
                 type="button"
                 onClick={() => {
                   onSelect(member);
                   setOpen(false);
+                  setQuery("");
                 }}
                 className={cn(
-                  "flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left hover:bg-white/[0.08] transition"
+                  "group flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left hover:bg-white/[0.08] transition"
                 )}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -179,9 +211,18 @@ export function MemberSearchSelect({
                     </span>
                   </div>
                 </div>
-                <Check className="h-4 w-4 text-gold-300 opacity-0 group-hover:opacity-100" />
+                <Check className="h-4 w-4 text-gold-300 opacity-0 group-hover:opacity-100 transition" />
               </button>
             ))
+          ) : isFetching || !hasCompletedFetch ? (
+            <div className="flex items-center justify-center gap-2 px-3 py-4 text-xs text-slate-400">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-gold-300" />
+              <span>Searching MYWAV members...</span>
+            </div>
+          ) : (
+            <div className="px-3 py-4 text-center text-xs text-slate-400">
+              No matching Discord members found.
+            </div>
           )}
         </div>
       )}
