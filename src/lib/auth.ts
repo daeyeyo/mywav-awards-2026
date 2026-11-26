@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { User } from "@supabase/supabase-js";
 import {
   createServerSupabaseClient,
@@ -10,14 +11,26 @@ import {
 import { resolveAvatarUrl } from "@/lib/utils";
 import type { ServerMember, SessionContextData } from "@/types/database";
 
-export function extractDiscordId(user: User | null): string | null {
+const UNAUTHENTICATED_SESSION: SessionContextData = {
+  isAuthenticated: false,
+  discordId: null,
+  isVerifiedMember: false,
+  isAdmin: false,
+  member: null,
+  authProfile: null,
+};
+
+export function extractDiscordId(user: User | null | undefined): string | null {
   if (!user) return null;
-  const meta = user.user_metadata ?? {};
+  const meta =
+    user.user_metadata && typeof user.user_metadata === "object"
+      ? (user.user_metadata as Record<string, unknown>)
+      : {};
+  const identities = Array.isArray(user.identities) ? user.identities : [];
+  const discordIdentity = identities.find((id) => id?.provider === "discord");
+
   const candidate =
-    meta.provider_id ??
-    meta.sub ??
-    user.identities?.find((id) => id.provider === "discord")?.id ??
-    null;
+    meta.provider_id ?? meta.sub ?? discordIdentity?.id ?? null;
 
   return typeof candidate === "string" && candidate.trim().length > 0
     ? candidate.trim()
@@ -34,14 +47,24 @@ export function getAdminDiscordIds(): Set<string> {
   );
 }
 
-export function isAdminDiscordId(discordId: string | null): boolean {
+export function isAdminDiscordId(discordId: string | null | undefined): boolean {
   if (!discordId) return false;
   return getAdminDiscordIds().has(discordId);
 }
 
-function buildMemberProfileFromUser(user: User, discordId: string) {
-  const meta = user.user_metadata ?? {};
-  const claims = (meta.custom_claims ?? {}) as Record<string, unknown>;
+function buildMemberProfileFromUser(
+  user: User | null | undefined,
+  discordId: string
+) {
+  const meta =
+    user?.user_metadata && typeof user.user_metadata === "object"
+      ? (user.user_metadata as Record<string, unknown>)
+      : {};
+  const claims =
+    meta.custom_claims && typeof meta.custom_claims === "object"
+      ? (meta.custom_claims as Record<string, unknown>)
+      : {};
+
   const rawUsername =
     meta.name ||
     meta.preferred_username ||
@@ -75,112 +98,100 @@ function buildMemberProfileFromUser(user: User, discordId: string) {
  * nicknames and joined_year values.
  */
 export async function ensureServerMember(
-  user: User
+  user: User | null | undefined
 ): Promise<ServerMember | null> {
   const discordId = extractDiscordId(user);
-  if (!discordId) return null;
-
-  const dbClient = hasSupabaseAdminEnv()
-    ? createAdminSupabaseClient()
-    : await createServerSupabaseClient();
-
-  const { data: existing } = await dbClient
-    .from("server_members")
-    .select("*")
-    .eq("discord_id", discordId)
-    .eq("is_bot", false)
-    .maybeSingle();
-
-  if (existing) {
-    return existing as ServerMember;
-  }
-
-  const profile = buildMemberProfileFromUser(user, discordId);
-  const { error: upsertErr } = await dbClient
-    .from("server_members")
-    .upsert(
-      {
-        discord_id: discordId,
-        username: profile.username,
-        display_name: profile.display_name,
-        avatar_url: profile.avatar_url,
-        joined_year: null,
-        is_bot: false,
-        synced_at: new Date().toISOString(),
-      },
-      { onConflict: "discord_id", ignoreDuplicates: true }
-    );
-
-  if (upsertErr) {
-    return null;
-  }
-
-  const { data: created } = await dbClient
-    .from("server_members")
-    .select("*")
-    .eq("discord_id", discordId)
-    .eq("is_bot", false)
-    .maybeSingle();
-
-  return (created as ServerMember | null) ?? null;
-}
-
-export async function getSessionContext(): Promise<SessionContextData> {
-  if (!hasSupabaseEnv()) {
-    return {
-      isAuthenticated: false,
-      discordId: null,
-      isVerifiedMember: false,
-      isAdmin: false,
-      member: null,
-      authProfile: null,
-    };
-  }
+  if (!discordId || !user) return null;
 
   try {
-    const supabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const dbClient = hasSupabaseAdminEnv()
+      ? createAdminSupabaseClient()
+      : await createServerSupabaseClient();
 
-    if (!user) {
-      return {
-        isAuthenticated: false,
-        discordId: null,
-        isVerifiedMember: false,
-        isAdmin: false,
-        member: null,
-        authProfile: null,
-      };
+    const { data: existing } = await dbClient
+      .from("server_members")
+      .select("*")
+      .eq("discord_id", discordId)
+      .eq("is_bot", false)
+      .maybeSingle();
+
+    if (existing) {
+      return existing as ServerMember;
     }
 
-    const discordId = extractDiscordId(user);
-    const authProfile = discordId
-      ? buildMemberProfileFromUser(user, discordId)
-      : {
-          username: "WAV",
-          display_name: "WAV",
-          avatar_url: null,
-        };
+    const profile = buildMemberProfileFromUser(user, discordId);
+    const { error: upsertErr } = await dbClient
+      .from("server_members")
+      .upsert(
+        {
+          discord_id: discordId,
+          username: profile.username,
+          display_name: profile.display_name,
+          avatar_url: profile.avatar_url,
+          joined_year: null,
+          is_bot: false,
+          synced_at: new Date().toISOString(),
+        },
+        { onConflict: "discord_id", ignoreDuplicates: true }
+      );
 
-    const member = await ensureServerMember(user);
+    if (upsertErr) {
+      return null;
+    }
 
-    return {
-      isAuthenticated: true,
-      discordId,
-      isVerifiedMember: Boolean(member),
-      isAdmin: isAdminDiscordId(discordId),
-      member,
-      authProfile,
-    };
+    const { data: created } = await dbClient
+      .from("server_members")
+      .select("*")
+      .eq("discord_id", discordId)
+      .eq("is_bot", false)
+      .maybeSingle();
+
+    return (created as ServerMember | null) ?? null;
   } catch {
-    return {
-      isAuthenticated: false,
-      discordId: null,
-      isVerifiedMember: false,
-      isAdmin: false,
-      member: null,
-      authProfile: null,
-    };
+    return null;
   }
 }
+
+/**
+ * Per-request memoized session lookup (deduplicates concurrent RootLayout + Page calls).
+ */
+export const getSessionContext = cache(
+  async (): Promise<SessionContextData> => {
+    if (!hasSupabaseEnv()) {
+      return UNAUTHENTICATED_SESSION;
+    }
+
+    try {
+      const supabase = await createServerSupabaseClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!user) {
+        return UNAUTHENTICATED_SESSION;
+      }
+
+      const discordId = extractDiscordId(user);
+      const authProfile = discordId
+        ? buildMemberProfileFromUser(user, discordId)
+        : {
+            username: "WAV",
+            display_name: "WAV",
+            avatar_url: null,
+          };
+
+      const member = await ensureServerMember(user);
+
+      return {
+        isAuthenticated: true,
+        discordId,
+        isVerifiedMember: Boolean(member),
+        isAdmin: isAdminDiscordId(discordId),
+        member,
+        authProfile,
+      };
+    } catch {
+      return UNAUTHENTICATED_SESSION;
+    }
+  }
+);

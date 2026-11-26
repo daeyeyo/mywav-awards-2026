@@ -39,21 +39,29 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
     return null;
   }
 
-  const phaseMeta = PHASE_META[effectivePhase];
+  const phaseMeta = PHASE_META[effectivePhase] ?? PHASE_META.PHASE_1_NOMINATION;
 
   const handleDiscordLogin = async () => {
     setAuthBusy(true);
     try {
       const supabase = createClient();
       const origin = window.location.origin;
+      const safeNext =
+        pathname &&
+        pathname.startsWith("/") &&
+        !pathname.startsWith("/auth/callback")
+          ? pathname
+          : "/";
       await supabase.auth.signInWithOAuth({
         provider: "discord",
         options: {
           redirectTo: `${origin}/auth/callback?next=${encodeURIComponent(
-            pathname || "/"
+            safeNext
           )}`,
         },
       });
+    } catch {
+      // Ignore auth client exceptions and re-enable button
     } finally {
       setAuthBusy(false);
     }
@@ -65,17 +73,23 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
       const supabase = createClient();
       await supabase.auth.signOut();
       router.refresh();
+    } catch {
+      // Ignore signout error
     } finally {
       setAuthBusy(false);
     }
   };
+
+  const isAuthenticated = Boolean(session?.isAuthenticated);
+  const isAdmin = Boolean(session?.isAdmin);
+  const isVerifiedMember = Boolean(session?.isVerifiedMember);
 
   const navItems = [
     { href: "/", label: "Overview", icon: Compass },
     { href: "/nominate", label: "Nominate", icon: Award },
     { href: "/vote", label: "Vote", icon: Vote },
     { href: "/ceremony", label: "Ceremony", icon: Trophy },
-    ...(session.isAdmin
+    ...(isAdmin
       ? [
           { href: "/admin", label: "Admin", icon: ShieldCheck },
           { href: "/live", label: "Live Stage", icon: Radio },
@@ -84,14 +98,14 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
   ];
 
   const rawAvatar =
-    session.member?.avatar_url ?? session.authProfile?.avatar_url ?? null;
+    session?.member?.avatar_url ?? session?.authProfile?.avatar_url ?? null;
   const displayName =
-    session.member?.display_name ??
-    session.authProfile?.display_name ??
+    session?.member?.display_name ??
+    session?.authProfile?.display_name ??
     "WAV Member";
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/10 bg-[#09090E]/85 backdrop-blur-xl">
+    <header className="sticky top-0 z-40 border-b border-white/10 bg-[#09090E]/95 md:bg-[#09090E]/85 md:backdrop-blur-md">
       {/* Top thin UTC+8 status bar */}
       <div className="border-b border-white/[0.06] bg-white/[0.02]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-1.5 text-xs">
@@ -105,7 +119,7 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
               <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />
               {phaseMeta.label}
             </span>
-            {settings.announcement_banner && (
+            {settings?.announcement_banner && (
               <span className="hidden md:inline text-slate-400 truncate max-w-md">
                 {settings.announcement_banner}
               </span>
@@ -117,7 +131,7 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
               MYT (UTC+8)
             </span>
             <CountdownClock
-              targetIso={settings.phase_end_at}
+              targetIso={settings?.phase_end_at ?? null}
               label="Phase Ends"
               compact
               expiredLabel="Transition Pending"
@@ -171,12 +185,12 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
 
         {/* Auth Controls */}
         <div className="flex items-center gap-2.5">
-          {session.isAuthenticated ? (
+          {isAuthenticated ? (
             <div className="flex items-center gap-2.5">
               <div className="hidden sm:flex items-center gap-2.5 rounded-full border border-white/10 bg-white/[0.04] pl-1.5 pr-3 py-1">
                 <MemberAvatar
                   src={rawAvatar}
-                  discordId={session.discordId}
+                  discordId={session?.discordId ?? null}
                   alt={displayName}
                   size={256}
                   className="h-7 w-7 rounded-full border border-gold-400/40"
@@ -186,11 +200,11 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
                     {displayName}
                   </span>
                   <span className="text-[10px] text-slate-400">
-                    {session.isAdmin
+                    {isAdmin
                       ? "Admin · Verified"
-                      : session.isVerifiedMember
+                      : isVerifiedMember
                         ? "Verified MYWAV"
-                        : "Unverified ID"}
+                        : "Signed In"}
                   </span>
                 </div>
               </div>

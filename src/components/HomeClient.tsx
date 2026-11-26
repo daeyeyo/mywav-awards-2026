@@ -60,8 +60,11 @@ export function HomeClient({
   categories,
   session,
 }: HomeClientProps) {
-  const phaseMeta = PHASE_META[effectivePhase];
+  const phaseMeta =
+    PHASE_META[effectivePhase] ?? PHASE_META.PHASE_1_NOMINATION;
   const currentSimpleStep = getSimplePhaseStep(effectivePhase);
+  const isAdmin = Boolean(session?.isAdmin);
+  const safeCategories = Array.isArray(categories) ? categories : [];
 
   const primaryCta = (() => {
     switch (effectivePhase) {
@@ -73,8 +76,8 @@ export function HomeClient({
         };
       case "PHASE_2_SHORTLISTING":
         return {
-          href: session.isAdmin ? "/admin" : "/nominate",
-          label: session.isAdmin
+          href: isAdmin ? "/admin" : "/nominate",
+          label: isAdmin
             ? "Review & Approve Shortlist"
             : "View Nomination Status",
           icon: Clock,
@@ -88,11 +91,17 @@ export function HomeClient({
         };
       case "PHASE_5_CEREMONY":
         return {
-          href: session.isAdmin ? "/live" : "/ceremony",
-          label: session.isAdmin
+          href: isAdmin ? "/live" : "/ceremony",
+          label: isAdmin
             ? "Launch Live Presenter Stage"
             : "Enter The Ceremony Hub",
-          icon: session.isAdmin ? Radio : Trophy,
+          icon: isAdmin ? Radio : Trophy,
+        };
+      default:
+        return {
+          href: "/nominate",
+          label: "Enter Nomination Portal",
+          icon: Award,
         };
     }
   })();
@@ -133,7 +142,7 @@ export function HomeClient({
                 <Trophy className="h-4 w-4 text-gold-300" />
                 View Ceremony Hub
               </Link>
-              {session.isAdmin && (
+              {isAdmin && (
                 <Link
                   href="/live"
                   className="btn-gold inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs sm:text-sm"
@@ -149,8 +158,13 @@ export function HomeClient({
 
       {/* Hero Stage */}
       <section className="relative overflow-hidden rounded-3xl border border-white/10 glass-card p-8 sm:p-12 lg:p-14">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-gold-500/10 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 left-12 h-72 w-72 rounded-full bg-slate-300/10 blur-3xl" />
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(circle 280px at 92% 8%, rgba(212, 175, 55, 0.1) 0%, transparent 70%), radial-gradient(circle 260px at 10% 95%, rgba(148, 163, 184, 0.08) 0%, transparent 70%)",
+          }}
+        />
 
         <div className="relative z-10 grid gap-10 lg:grid-cols-[1.25fr_0.75fr] lg:items-center">
           <div className="space-y-6">
@@ -223,10 +237,10 @@ export function HomeClient({
 
             <div className="rounded-xl border border-white/10 bg-black/30 p-4 space-y-2">
               <CountdownClock
-                targetIso={settings.phase_end_at}
+                targetIso={settings?.phase_end_at ?? null}
                 label="Phase Countdown (Asia/Kuala_Lumpur)"
               />
-              {settings.phase_end_at && (
+              {settings?.phase_end_at && (
                 <p className="text-[11px] text-slate-400 pt-1">
                   Target: {formatMytDateTime(settings.phase_end_at)}
                 </p>
@@ -239,7 +253,7 @@ export function HomeClient({
                 Discord OAuth2 Verified
               </span>
               <span>
-                {settings.auto_transition ? "Auto-Advance ON" : "Manual Control"}
+                {settings?.auto_transition ? "Auto-Advance ON" : "Manual Control"}
               </span>
             </div>
           </div>
@@ -344,7 +358,7 @@ export function HomeClient({
           {TIERS.map((tier) => {
             const meta = TIER_META[tier];
             const TierIcon = TIER_ICONS[tier];
-            const tierCats = categories.filter((c) => c.tier === tier);
+            const tierCats = safeCategories.filter((c) => c.tier === tier);
 
             return (
               <div key={tier} className="space-y-4">

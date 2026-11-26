@@ -24,28 +24,48 @@
 }
 
 @layer utilities {
+  /* Use rich translucent surfaces on mobile Safari to avoid WebKit multi-blur OOM crashes;
+     enable subtle GPU backdrop blur only on desktop viewports. */
   .glass-card {
     background: linear-gradient(
       145deg,
-      rgba(22, 22, 37, 0.72) 0%,
-      rgba(12, 12, 20, 0.88) 100%
+      rgba(22, 22, 37, 0.9) 0%,
+      rgba(12, 12, 20, 0.95) 100%
     );
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
     border: 1px solid rgba(255, 255, 255, 0.08);
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
   }
 
   .glass-card-gold {
     background: linear-gradient(
       145deg,
-      rgba(34, 28, 16, 0.78) 0%,
-      rgba(12, 12, 20, 0.92) 100%
+      rgba(34, 28, 16, 0.92) 0%,
+      rgba(12, 12, 20, 0.96) 100%
     );
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
     border: 1px solid rgba(212, 175, 55, 0.35);
-    box-shadow: 0 18px 45px rgba(212, 175, 55, 0.12);
+    box-shadow: 0 12px 34px rgba(212, 175, 55, 0.12);
+  }
+
+  @media (min-width: 769px) {
+    .glass-card {
+      background: linear-gradient(
+        145deg,
+        rgba(22, 22, 37, 0.72) 0%,
+        rgba(12, 12, 20, 0.88) 100%
+      );
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+
+    .glass-card-gold {
+      background: linear-gradient(
+        145deg,
+        rgba(34, 28, 16, 0.78) 0%,
+        rgba(12, 12, 20, 0.92) 100%
+      );
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
   }
 
   .cosmo-holo-text {
@@ -105,6 +125,13 @@
     );
     background-size: 200% 200%;
     animation: cosmo-holo 7s ease infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cosmo-holo-text,
+    .holo-sheen {
+      animation: none;
+    }
   }
 }
 

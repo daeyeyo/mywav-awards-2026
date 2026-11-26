@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { StarlightBackground } from "@/components/StarlightBackground";
 import { Header } from "@/components/Header";
@@ -20,6 +20,12 @@ export const metadata: Metadata = {
     shortcut: "/logos/mywav-icon.png",
     apple: "/logos/mywav-icon.png",
   },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#09090E",
 };
 
 export const dynamic = "force-dynamic";
