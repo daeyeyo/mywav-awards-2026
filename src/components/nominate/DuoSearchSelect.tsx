@@ -1,6 +1,7 @@
 "use client";
 
-import { Users } from "lucide-react";
+import { AlertCircle, Users } from "lucide-react";
+import { normalizeDuoPair } from "@/lib/constants";
 import { MemberSearchSelect } from "@/components/nominate/MemberSearchSelect";
 import type { ServerMember } from "@/types/database";
 
@@ -8,6 +9,7 @@ interface DuoSearchSelectProps {
   member1: ServerMember | null;
   member2: ServerMember | null;
   onChange: (m1: ServerMember | null, m2: ServerMember | null) => void;
+  existingPairKeys?: string[];
   disabled?: boolean;
 }
 
@@ -15,8 +17,17 @@ export function DuoSearchSelect({
   member1,
   member2,
   onChange,
+  existingPairKeys = [],
   disabled = false,
 }: DuoSearchSelectProps) {
+  const pairInfo =
+    member1 && member2
+      ? normalizeDuoPair(member1.discord_id, member2.discord_id)
+      : null;
+  const isDuplicatePair = Boolean(
+    pairInfo && existingPairKeys.includes(pairInfo.duo_pair_key)
+  );
+
   return (
     <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -47,18 +58,25 @@ export function DuoSearchSelect({
       </div>
 
       {member1 && member2 && (
-        <div className="inline-flex items-center gap-2 rounded-lg border border-fuchsia-400/30 bg-fuchsia-500/10 px-3 py-1.5 text-xs text-fuchsia-200">
-          <Users className="h-3.5 w-3.5" />
-          <span>
-            Pair normalized automatically:{" "}
-            <strong>
-              {[member1, member2]
-                .sort((a, b) => a.discord_id.localeCompare(b.discord_id))
-                .map((m) => m.display_name)
-                .join(" × ")}
-            </strong>
-          </span>
-        </div>
+        isDuplicatePair ? (
+          <div className="inline-flex items-center gap-2 rounded-lg border border-rose-400/35 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-200">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            <span>You already nominated this duo pair in this category.</span>
+          </div>
+        ) : (
+          <div className="inline-flex items-center gap-2 rounded-lg border border-fuchsia-400/30 bg-fuchsia-500/10 px-3 py-1.5 text-xs text-fuchsia-200">
+            <Users className="h-3.5 w-3.5" />
+            <span>
+              Pair normalized automatically:{" "}
+              <strong>
+                {[member1, member2]
+                  .sort((a, b) => a.discord_id.localeCompare(b.discord_id))
+                  .map((m) => m.display_name)
+                  .join(" × ")}
+              </strong>
+            </span>
+          </div>
+        )
       )}
     </div>
   );

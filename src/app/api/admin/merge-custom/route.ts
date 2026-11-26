@@ -46,18 +46,57 @@ export async function POST(request: NextRequest) {
   const admin = createAdminSupabaseClient();
   const newNormalized = normalizeCustomValue(officialTitle);
 
-  const { data: updatedRows, error: updateErr } = await admin
+  // Under multi-nominations, a single user might have submitted two variants
+  // (e.g. "kotone" and "kotone bot") or already have the canonical value.
+  // Deduplicate per nominator_discord_id before updating so uq_nominations_user_category_custom holds.
+  const targetValues = Array.from(new Set([...rawValues, newNormalized]));
+  const { data: matchingRows, error: fetchErr } = await admin
     .from("nominations")
-    .update({
-      custom_value: officialTitle,
-      custom_normalized: newNormalized,
-    })
+    .select("id, nominator_discord_id, custom_normalized")
     .eq("category_id", categoryId)
-    .in("custom_normalized", rawValues)
-    .select("id");
+    .in("custom_normalized", targetValues)
+    .order("created_at", { ascending: true });
 
-  if (updateErr) {
-    return NextResponse.json({ error: updateErr.message }, { status: 500 });
+  if (fetchErr) {
+    return NextResponse.json({ error: fetchErr.message }, { status: 500 });
+  }
+
+  const keepByUser = new Map<string, string>();
+  const duplicateIdsToDelete: string[] = [];
+  for (const row of matchingRows ?? []) {
+    if (!keepByUser.has(row.nominator_discord_id)) {
+      keepByUser.set(row.nominator_discord_id, row.id);
+    } else {
+      duplicateIdsToDelete.push(row.id);
+    }
+  }
+
+  if (duplicateIdsToDelete.length > 0) {
+    const { error: delErr } = await admin
+      .from("nominations")
+      .delete()
+      .in("id", duplicateIdsToDelete);
+    if (delErr) {
+      return NextResponse.json({ error: delErr.message }, { status: 500 });
+    }
+  }
+
+  const idsToUpdate = Array.from(keepByUser.values());
+  let updatedCount = 0;
+  if (idsToUpdate.length > 0) {
+    const { data: updatedRows, error: updateErr } = await admin
+      .from("nominations")
+      .update({
+        custom_value: officialTitle,
+        custom_normalized: newNormalized,
+      })
+      .in("id", idsToUpdate)
+      .select("id");
+
+    if (updateErr) {
+      return NextResponse.json({ error: updateErr.message }, { status: 500 });
+    }
+    updatedCount = updatedRows?.length ?? 0;
   }
 
   const { count: totalCount } = await admin
@@ -102,7 +141,7 @@ export async function POST(request: NextRequest) {
         subtitle: "Community Nominee",
         avatar_url: iconUrl,
         campaign_quote: campaignQuote,
-        nomination_count: totalCount ?? (updatedRows?.length ?? 1),
+        nomination_count: totalCount ?? Math.max(1, updatedCount),
         sort_order: 1,
       };
 
@@ -138,7 +177,7 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json({
-    merged_rows: updatedRows?.length ?? 0,
+    merged_rows: updatedCount,
     total_count: totalCount ?? 0,
     promoted_nominee: promotedNominee,
     migration_warning: migrationWarning,

@@ -41,16 +41,16 @@ async function promoteForCategory(
   let missingApprovalColumn = false;
 
   if (cat.category_type === "MEMBER") {
-    const counts = new Map<string, number>();
+    const votersByTarget = new Map<string, Set<string>>();
     for (const n of nominations) {
       if (n.category_id === cat.id && n.target_discord_id) {
-        counts.set(
-          n.target_discord_id,
-          (counts.get(n.target_discord_id) ?? 0) + 1
-        );
+        const set = votersByTarget.get(n.target_discord_id) ?? new Set<string>();
+        set.add(n.nominator_discord_id);
+        votersByTarget.set(n.target_discord_id, set);
       }
     }
-    const ranked = Array.from(counts.entries())
+    const ranked = Array.from(votersByTarget.entries())
+      .map(([id, set]) => [id, set.size] as [string, number])
       .sort((a, b) => b[1] - a[1])
       .slice(0, topN);
 
@@ -81,7 +81,10 @@ async function promoteForCategory(
   }
 
   if (cat.category_type === "DUO") {
-    const counts = new Map<string, { m1: string; m2: string; count: number }>();
+    const counts = new Map<
+      string,
+      { m1: string; m2: string; voters: Set<string> }
+    >();
     for (const n of nominations) {
       if (
         n.category_id === cat.id &&
@@ -92,14 +95,18 @@ async function promoteForCategory(
         const cur = counts.get(n.duo_pair_key) ?? {
           m1: n.duo_member_1_id,
           m2: n.duo_member_2_id,
-          count: 0,
+          voters: new Set<string>(),
         };
-        cur.count += 1;
+        cur.voters.add(n.nominator_discord_id);
         counts.set(n.duo_pair_key, cur);
       }
     }
 
     const ranked = Array.from(counts.entries())
+      .map(
+        ([pairKey, info]) =>
+          [pairKey, { m1: info.m1, m2: info.m2, count: info.voters.size }] as const
+      )
       .sort((a, b) => b[1].count - a[1].count)
       .slice(0, topN);
 

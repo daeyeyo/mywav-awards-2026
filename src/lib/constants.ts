@@ -1,4 +1,14 @@
-import type { CategoryTier, EventPhase } from "@/types/database";
+import type { CategoryTier, CategoryType, EventPhase } from "@/types/database";
+
+export const MAX_NOMINATIONS_BY_TYPE: Record<CategoryType, number> = {
+  MEMBER: 3,
+  DUO: 2,
+  CUSTOM: 3,
+};
+
+export function getMaxNominationsForCategory(type: CategoryType): number {
+  return MAX_NOMINATIONS_BY_TYPE[type] ?? 3;
+}
 
 export const PHASE_META: Record<
   EventPhase,
@@ -15,7 +25,7 @@ export const PHASE_META: Record<
     label: "Phase 1 · Nominates",
     shortLabel: "Nominates Open",
     description:
-      "Members submit 1 nomination per category across all 24 awards while admins prepare the shortlist.",
+      "Members submit up to 3 nominees per category (2 for Duo) with equal weight — editable anytime during Phase 1.",
     accentClass: "text-emerald-300 border-emerald-400/30 bg-emerald-500/10",
   },
   PHASE_2_SHORTLISTING: {

@@ -5,9 +5,13 @@ import {
   hasSupabaseAdminEnv,
 } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { normalizeCustomValue, normalizeDuoPair } from "@/lib/constants";
+import {
+  getMaxNominationsForCategory,
+  normalizeCustomValue,
+  normalizeDuoPair,
+} from "@/lib/constants";
 import { getEffectivePhase } from "@/lib/time";
-import type { Category, SiteSettings } from "@/types/database";
+import type { Category, Nomination, SiteSettings } from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
@@ -25,31 +29,12 @@ async function getDbAndPhase() {
   return { db, phase };
 }
 
-export async function GET() {
-  const session = await getSessionContext();
-  if (!session.isAuthenticated || !session.discordId) {
-    return NextResponse.json({ error: "Sign in with Discord required" }, { status: 401 });
-  }
-  if (!session.isVerifiedMember) {
-    return NextResponse.json(
-      { error: "Your Discord ID is not in the MYWAV server_members list." },
-      { status: 403 }
-    );
-  }
-
-  const { db, phase } = await getDbAndPhase();
-  const { data: nominations, error } = await db
-    .from("nominations")
-    .select("*")
-    .eq("nominator_discord_id", session.discordId);
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-
-  // Hydrate referenced member profiles for display
+async function hydrateNominations(
+  db: ReturnType<typeof createAdminSupabaseClient> | Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  nominations: Nomination[]
+): Promise<Nomination[]> {
   const memberIds = new Set<string>();
-  for (const nom of nominations ?? []) {
+  for (const nom of nominations) {
     if (nom.target_discord_id) memberIds.add(nom.target_discord_id);
     if (nom.duo_member_1_id) memberIds.add(nom.duo_member_1_id);
     if (nom.duo_member_2_id) memberIds.add(nom.duo_member_2_id);
@@ -66,18 +51,51 @@ export async function GET() {
     }
   }
 
-  const hydrated = (nominations ?? []).map((n) => ({
+  return nominations.map((n) => ({
     ...n,
     target_member: n.target_discord_id
-      ? memberMap.get(n.target_discord_id) ?? null
+      ? ((memberMap.get(n.target_discord_id) as Nomination["target_member"]) ?? null)
       : null,
     duo_member_1: n.duo_member_1_id
-      ? memberMap.get(n.duo_member_1_id) ?? null
+      ? ((memberMap.get(n.duo_member_1_id) as Nomination["duo_member_1"]) ?? null)
       : null,
     duo_member_2: n.duo_member_2_id
-      ? memberMap.get(n.duo_member_2_id) ?? null
+      ? ((memberMap.get(n.duo_member_2_id) as Nomination["duo_member_2"]) ?? null)
       : null,
   }));
+}
+
+export async function GET() {
+  const session = await getSessionContext();
+  if (!session.isAuthenticated || !session.discordId) {
+    return NextResponse.json(
+      { error: "Sign in with Discord required" },
+      { status: 401 }
+    );
+  }
+  if (!session.isVerifiedMember) {
+    return NextResponse.json(
+      { error: "Your Discord ID is not in the MYWAV server_members list." },
+      { status: 403 }
+    );
+  }
+
+  const { db, phase } = await getDbAndPhase();
+  const { data: nominations, error } = await db
+    .from("nominations")
+    .select("*")
+    .eq("nominator_discord_id", session.discordId)
+    .order("category_id", { ascending: true })
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  const hydrated = await hydrateNominations(
+    db,
+    (nominations as Nomination[] | null) ?? []
+  );
 
   return NextResponse.json({ effective_phase: phase, nominations: hydrated });
 }
@@ -85,11 +103,14 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   const session = await getSessionContext();
   if (!session.isAuthenticated || !session.discordId) {
-    return NextResponse.json({ error: "Sign in with Discord required" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Sign in with Discord required" },
+      { status: 401 }
+    );
   }
   if (!session.isVerifiedMember) {
     return NextResponse.json(
-      { error: "Only verified MYWAV Discord server members can nominate." },
+      { error: "Only verified Malaysian WAV Community members can nominate." },
       { status: 403 }
     );
   }
@@ -122,6 +143,29 @@ export async function POST(request: NextRequest) {
   }
 
   const category = catRow as Category;
+  const maxSlots = getMaxNominationsForCategory(category.category_type);
+
+  // Fetch existing nominations by this user in this category
+  const { data: existingRows, error: existingErr } = await db
+    .from("nominations")
+    .select("*")
+    .eq("category_id", categoryId)
+    .eq("nominator_discord_id", session.discordId);
+
+  if (existingErr) {
+    return NextResponse.json({ error: existingErr.message }, { status: 500 });
+  }
+
+  const existing = (existingRows as Nomination[] | null) ?? [];
+  if (existing.length >= maxSlots) {
+    return NextResponse.json(
+      {
+        error: `You have already reached the maximum of ${maxSlots} nominations for this category. Remove one first to swap.`,
+      },
+      { status: 400 }
+    );
+  }
+
   const payload: Record<string, unknown> = {
     category_id: categoryId,
     nominator_discord_id: session.discordId,
@@ -140,6 +184,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Please select a Discord member." },
         { status: 400 }
+      );
+    }
+    if (existing.some((n) => n.target_discord_id === targetId)) {
+      return NextResponse.json(
+        { error: "You have already nominated this member in this category." },
+        { status: 409 }
       );
     }
     const { data: targetExists } = await db
@@ -170,6 +220,13 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    const normalized = normalizeDuoPair(id1, id2);
+    if (existing.some((n) => n.duo_pair_key === normalized.duo_pair_key)) {
+      return NextResponse.json(
+        { error: "You have already nominated this duo pair." },
+        { status: 409 }
+      );
+    }
     const { data: foundMembers } = await db
       .from("server_members")
       .select("discord_id")
@@ -181,7 +238,6 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    const normalized = normalizeDuoPair(id1, id2);
     payload.duo_member_1_id = normalized.duo_member_1_id;
     payload.duo_member_2_id = normalized.duo_member_2_id;
     payload.duo_pair_key = normalized.duo_pair_key;
@@ -193,26 +249,108 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    const normalizedCustom = normalizeCustomValue(rawCustom);
+    if (existing.some((n) => n.custom_normalized === normalizedCustom)) {
+      return NextResponse.json(
+        {
+          error:
+            "You have already submitted that entry (case-insensitive) in this category.",
+        },
+        { status: 409 }
+      );
+    }
     payload.custom_value = rawCustom;
-    payload.custom_normalized = normalizeCustomValue(rawCustom);
+    payload.custom_normalized = normalizedCustom;
   }
 
-  const { data: saved, error: upsertErr } = await db
+  const { data: saved, error: insertErr } = await db
     .from("nominations")
-    .upsert(payload, { onConflict: "category_id,nominator_discord_id" })
+    .insert(payload)
     .select("*")
     .single();
 
-  if (upsertErr) {
-    return NextResponse.json({ error: upsertErr.message }, { status: 500 });
+  if (insertErr) {
+    if (insertErr.code === "23505") {
+      if (insertErr.message.includes("uq_nomination_per_user_category")) {
+        return NextResponse.json(
+          {
+            error:
+              "Database migration required: run supabase/migrations/2026_multi_nominations.sql in Supabase SQL Editor to enable multi-nominations.",
+          },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json(
+        { error: "Duplicate nomination in this category is not allowed." },
+        { status: 409 }
+      );
+    }
+    return NextResponse.json({ error: insertErr.message }, { status: 500 });
   }
 
-  return NextResponse.json({ nomination: saved });
+  const [hydrated] = await hydrateNominations(db, [saved as Nomination]);
+  return NextResponse.json({ nomination: hydrated });
+}
+
+export async function PATCH(request: NextRequest) {
+  const session = await getSessionContext();
+  if (
+    !session.isAuthenticated ||
+    !session.discordId ||
+    !session.isVerifiedMember
+  ) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { db, phase } = await getDbAndPhase();
+  if (phase !== "PHASE_1_NOMINATION") {
+    return NextResponse.json(
+      { error: "Nominations are locked." },
+      { status: 403 }
+    );
+  }
+
+  const body = await request.json().catch(() => null);
+  const nominationId = String(body?.id ?? "").trim();
+  const reason =
+    typeof body?.reason === "string" ? body.reason.trim().slice(0, 240) : null;
+
+  if (!nominationId) {
+    return NextResponse.json(
+      { error: "Nomination id is required." },
+      { status: 400 }
+    );
+  }
+
+  const { data: updated, error } = await db
+    .from("nominations")
+    .update({ reason: reason && reason.length > 0 ? reason : null })
+    .eq("id", nominationId)
+    .eq("nominator_discord_id", session.discordId)
+    .select("*")
+    .maybeSingle();
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+  if (!updated) {
+    return NextResponse.json(
+      { error: "Nomination not found." },
+      { status: 404 }
+    );
+  }
+
+  const [hydrated] = await hydrateNominations(db, [updated as Nomination]);
+  return NextResponse.json({ nomination: hydrated });
 }
 
 export async function DELETE(request: NextRequest) {
   const session = await getSessionContext();
-  if (!session.isAuthenticated || !session.discordId || !session.isVerifiedMember) {
+  if (
+    !session.isAuthenticated ||
+    !session.discordId ||
+    !session.isVerifiedMember
+  ) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -225,9 +363,28 @@ export async function DELETE(request: NextRequest) {
   }
 
   const { searchParams } = new URL(request.url);
-  const categoryId = Number(searchParams.get("category_id"));
+  const nominationId = (searchParams.get("id") ?? "").trim();
+  const categoryIdParam = searchParams.get("category_id");
+
+  if (nominationId) {
+    const { error } = await db
+      .from("nominations")
+      .delete()
+      .eq("id", nominationId)
+      .eq("nominator_discord_id", session.discordId);
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, deleted_id: nominationId });
+  }
+
+  const categoryId = Number(categoryIdParam);
   if (!Number.isInteger(categoryId) || categoryId <= 0) {
-    return NextResponse.json({ error: "Invalid category_id" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Provide id or valid category_id" },
+      { status: 400 }
+    );
   }
 
   const { error } = await db
@@ -240,5 +397,5 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, cleared_category_id: categoryId });
 }

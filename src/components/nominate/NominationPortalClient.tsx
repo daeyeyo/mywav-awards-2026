@@ -6,11 +6,19 @@ import {
   CheckCircle2,
   Loader2,
   Lock,
+  Plus,
   Save,
   Trash2,
+  Users,
 } from "lucide-react";
-import { TIER_META } from "@/lib/constants";
+import {
+  TIER_META,
+  getMaxNominationsForCategory,
+  normalizeCustomValue,
+  normalizeDuoPair,
+} from "@/lib/constants";
 import { AuthGateCard } from "@/components/AuthGateCard";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { MemberSearchSelect } from "@/components/nominate/MemberSearchSelect";
 import { DuoSearchSelect } from "@/components/nominate/DuoSearchSelect";
 import { CustomNominationInput } from "@/components/nominate/CustomNominationInput";
@@ -38,18 +46,28 @@ interface DraftState {
   reason: string;
 }
 
+const EMPTY_DRAFT: DraftState = {
+  targetMember: null,
+  duo1: null,
+  duo2: null,
+  customValue: "",
+  reason: "",
+};
+
 export function NominationPortalClient({
   effectivePhase,
   categories,
   session,
 }: NominationPortalClientProps) {
   const [activeTier, setActiveTier] = useState<CategoryTier | "ALL">("ALL");
-  const [nominationsMap, setNominationsMap] = useState<
-    Record<number, Nomination>
+  const [nominationsByCat, setNominationsByCat] = useState<
+    Record<number, Nomination[]>
   >({});
   const [drafts, setDrafts] = useState<Record<number, DraftState>>({});
+  const [reasonEdits, setReasonEdits] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
-  const [savingCat, setSavingCat] = useState<number | null>(null);
+  const [busyCat, setBusyCat] = useState<number | null>(null);
+  const [busyNomId, setBusyNomId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     catId: number;
     type: "ok" | "err";
@@ -70,21 +88,17 @@ export function NominationPortalClient({
         if (!res.ok) return;
         const data = await res.json();
         const noms = (data.nominations ?? []) as Nomination[];
-        const map: Record<number, Nomination> = {};
-        const initialDrafts: Record<number, DraftState> = {};
+        const grouped: Record<number, Nomination[]> = {};
+        const initialReasons: Record<string, string> = {};
 
         for (const n of noms) {
-          map[n.category_id] = n;
-          initialDrafts[n.category_id] = {
-            targetMember: n.target_member ?? null,
-            duo1: n.duo_member_1 ?? null,
-            duo2: n.duo_member_2 ?? null,
-            customValue: n.custom_value ?? "",
-            reason: n.reason ?? "",
-          };
+          if (!grouped[n.category_id]) grouped[n.category_id] = [];
+          grouped[n.category_id].push(n);
+          initialReasons[n.id] = n.reason ?? "";
         }
-        setNominationsMap(map);
-        setDrafts(initialDrafts);
+
+        setNominationsByCat(grouped);
+        setReasonEdits(initialReasons);
       } finally {
         setLoading(false);
       }
@@ -103,14 +117,7 @@ export function NominationPortalClient({
     );
   }
 
-  const getDraft = (catId: number): DraftState =>
-    drafts[catId] ?? {
-      targetMember: null,
-      duo1: null,
-      duo2: null,
-      customValue: "",
-      reason: "",
-    };
+  const getDraft = (catId: number): DraftState => drafts[catId] ?? EMPTY_DRAFT;
 
   const updateDraft = (catId: number, patch: Partial<DraftState>) => {
     setDrafts((prev) => ({
@@ -119,9 +126,85 @@ export function NominationPortalClient({
     }));
   };
 
-  const handleSave = async (cat: Category) => {
+  const handleAddNomination = async (cat: Category) => {
     const draft = getDraft(cat.id);
-    setSavingCat(cat.id);
+    const existingList = nominationsByCat[cat.id] ?? [];
+    const maxSlots = getMaxNominationsForCategory(cat.category_type);
+
+    if (existingList.length >= maxSlots) {
+      setFeedback({
+        catId: cat.id,
+        type: "err",
+        msg: `Maximum ${maxSlots} nominations reached for this category.`,
+      });
+      return;
+    }
+
+    // Client-side duplicate guard for instant feedback
+    if (cat.category_type === "MEMBER") {
+      if (!draft.targetMember) {
+        setFeedback({
+          catId: cat.id,
+          type: "err",
+          msg: "Select a member first.",
+        });
+        return;
+      }
+      if (
+        existingList.some(
+          (n) => n.target_discord_id === draft.targetMember?.discord_id
+        )
+      ) {
+        setFeedback({
+          catId: cat.id,
+          type: "err",
+          msg: "You already nominated this member here.",
+        });
+        return;
+      }
+    } else if (cat.category_type === "DUO") {
+      if (!draft.duo1 || !draft.duo2) {
+        setFeedback({
+          catId: cat.id,
+          type: "err",
+          msg: "Select both duo members first.",
+        });
+        return;
+      }
+      const pair = normalizeDuoPair(
+        draft.duo1.discord_id,
+        draft.duo2.discord_id
+      );
+      if (existingList.some((n) => n.duo_pair_key === pair.duo_pair_key)) {
+        setFeedback({
+          catId: cat.id,
+          type: "err",
+          msg: "You already nominated this duo pair.",
+        });
+        return;
+      }
+    } else {
+      const trimmed = draft.customValue.trim();
+      if (!trimmed) {
+        setFeedback({
+          catId: cat.id,
+          type: "err",
+          msg: "Enter a nomination title first.",
+        });
+        return;
+      }
+      const norm = normalizeCustomValue(trimmed);
+      if (existingList.some((n) => n.custom_normalized === norm)) {
+        setFeedback({
+          catId: cat.id,
+          type: "err",
+          msg: "Duplicate entry (case-insensitive) in this category.",
+        });
+        return;
+      }
+    }
+
+    setBusyCat(cat.id);
     setFeedback(null);
 
     try {
@@ -149,60 +232,106 @@ export function NominationPortalClient({
         setFeedback({
           catId: cat.id,
           type: "err",
-          msg: json.error || "Failed to save nomination.",
+          msg: json.error || "Failed to add nomination.",
         });
         return;
       }
 
-      setNominationsMap((prev) => ({
+      const created = json.nomination as Nomination;
+      setNominationsByCat((prev) => ({
         ...prev,
-        [cat.id]: json.nomination,
+        [cat.id]: [...(prev[cat.id] ?? []), created],
+      }));
+      setReasonEdits((prev) => ({
+        ...prev,
+        [created.id]: created.reason ?? "",
+      }));
+      setDrafts((prev) => ({
+        ...prev,
+        [cat.id]: EMPTY_DRAFT,
       }));
       setFeedback({
         catId: cat.id,
         type: "ok",
-        msg: "Nomination saved!",
+        msg: "Nomination added!",
       });
     } finally {
-      setSavingCat(null);
+      setBusyCat(null);
     }
   };
 
-  const handleDelete = async (catId: number) => {
-    setSavingCat(catId);
+  const handleSaveReason = async (nom: Nomination) => {
+    setBusyNomId(nom.id);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/nominations?category_id=${catId}`, {
-        method: "DELETE",
+      const res = await fetch("/api/nominations", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: nom.id,
+          reason: reasonEdits[nom.id] ?? "",
+        }),
       });
-      if (res.ok) {
-        setNominationsMap((prev) => {
-          const next = { ...prev };
-          delete next[catId];
-          return next;
+      const json = await res.json();
+      if (!res.ok) {
+        setFeedback({
+          catId: nom.category_id,
+          type: "err",
+          msg: json.error || "Failed to update reason.",
         });
-        setDrafts((prev) => ({
+        return;
+      }
+      const updated = json.nomination as Nomination;
+      setNominationsByCat((prev) => ({
+        ...prev,
+        [nom.category_id]: (prev[nom.category_id] ?? []).map((item) =>
+          item.id === nom.id ? updated : item
+        ),
+      }));
+      setFeedback({
+        catId: nom.category_id,
+        type: "ok",
+        msg: "Context note saved!",
+      });
+    } finally {
+      setBusyNomId(null);
+    }
+  };
+
+  const handleRemoveNomination = async (nom: Nomination) => {
+    setBusyNomId(nom.id);
+    setFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/nominations?id=${encodeURIComponent(nom.id)}`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        setNominationsByCat((prev) => ({
           ...prev,
-          [catId]: {
-            targetMember: null,
-            duo1: null,
-            duo2: null,
-            customValue: "",
-            reason: "",
-          },
+          [nom.category_id]: (prev[nom.category_id] ?? []).filter(
+            (item) => item.id !== nom.id
+          ),
         }));
         setFeedback({
-          catId,
+          catId: nom.category_id,
           type: "ok",
-          msg: "Nomination cleared.",
+          msg: "Nomination removed.",
         });
       }
     } finally {
-      setSavingCat(null);
+      setBusyNomId(null);
     }
   };
 
-  const completedCount = Object.keys(nominationsMap).length;
+  const categoriesStartedCount = Object.values(nominationsByCat).filter(
+    (list) => list.length > 0
+  ).length;
+  const totalSubmittedCount = Object.values(nominationsByCat).reduce(
+    (acc, list) => acc + list.length,
+    0
+  );
+
   const visibleCategories =
     activeTier === "ALL"
       ? categories
@@ -228,28 +357,35 @@ export function NominationPortalClient({
             Nominate Your MYWAV 2026 Icons
           </h1>
           <p className="text-sm text-slate-300 max-w-2xl">
-            Submit 1 nomination per category across the Malaysian WAV Community.
-            Search members by display name or Discord handle, pair duos
-            automatically, or pick from existing community suggestions.
+            Submit up to <strong>3 distinct nominees per category</strong> (up
+            to <strong>2 pairs</strong> for Best Duo) across the Malaysian WAV
+            Community. Every nomination carries equal weight (1 count each) and
+            stays editable anytime until Phase 1 closes.
           </p>
         </div>
 
-        <div className="rounded-2xl border border-gold-400/35 bg-black/40 px-5 py-4 min-w-[210px] text-center">
+        <div className="rounded-2xl border border-gold-400/35 bg-black/40 px-5 py-4 min-w-[230px] text-center space-y-1">
           <div className="font-mono text-2xl font-extrabold text-gold-300">
-            {completedCount} / {categories.length}
+            {categoriesStartedCount} / {categories.length}
           </div>
-          <div className="text-xs text-slate-400 mt-1">
-            Categories Nominated
+          <div className="text-xs text-slate-400">
+            Categories Nominated ·{" "}
+            <span className="text-gold-200 font-semibold">
+              {totalSubmittedCount} picks
+            </span>
           </div>
-          <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-gold-500 to-gold-300 transition-all"
-              style={{
-                width: `${Math.round(
-                  (completedCount / Math.max(1, categories.length)) * 100
-                )}%`,
-              }}
-            />
+          <div className="pt-1.5">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-gold-500 to-gold-300 transition-all"
+                style={{
+                  width: `${Math.round(
+                    (categoriesStartedCount / Math.max(1, categories.length)) *
+                      100
+                  )}%`,
+                }}
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -296,19 +432,31 @@ export function NominationPortalClient({
       ) : (
         <div className="grid gap-5 md:grid-cols-2">
           {visibleCategories.map((cat) => {
-            const saved = nominationsMap[cat.id];
+            const savedList = nominationsByCat[cat.id] ?? [];
+            const maxSlots = getMaxNominationsForCategory(cat.category_type);
+            const slotsFull = savedList.length >= maxSlots;
             const draft = getDraft(cat.id);
             const tierMeta = TIER_META[cat.tier];
-            const isSaving = savingCat === cat.id;
+            const isAdding = busyCat === cat.id;
             const catFeedback =
               feedback?.catId === cat.id ? feedback : null;
+
+            const excludedMemberIds = savedList
+              .map((n) => n.target_discord_id)
+              .filter((id): id is string => Boolean(id));
+            const existingPairKeys = savedList
+              .map((n) => n.duo_pair_key)
+              .filter((k): k is string => Boolean(k));
+            const existingCustomNorms = savedList
+              .map((n) => n.custom_normalized)
+              .filter((v): v is string => Boolean(v));
 
             return (
               <div
                 key={cat.id}
                 className={cn(
                   "glass-card rounded-2xl p-5 flex flex-col justify-between gap-4 transition",
-                  saved && "border-emerald-400/35"
+                  savedList.length > 0 && "border-emerald-400/35"
                 )}
               >
                 <div className="space-y-4">
@@ -334,109 +482,273 @@ export function NominationPortalClient({
                       <p className="text-xs text-slate-400">{cat.description}</p>
                     </div>
 
-                    {saved && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 shrink-0">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Saved
-                      </span>
-                    )}
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold shrink-0",
+                        slotsFull
+                          ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
+                          : savedList.length > 0
+                            ? "border-gold-400/40 bg-gold-500/15 text-gold-300"
+                            : "border-white/10 bg-white/[0.04] text-slate-400"
+                      )}
+                    >
+                      {savedList.length > 0 && (
+                        <CheckCircle2 className="h-3 w-3" />
+                      )}
+                      {savedList.length} / {maxSlots} nominated
+                    </span>
                   </div>
 
-                  {/* Input by Category Type */}
-                  {cat.category_type === "MEMBER" && (
-                    <MemberSearchSelect
-                      value={draft.targetMember}
-                      onSelect={(m) => updateDraft(cat.id, { targetMember: m })}
-                      highlight2026Rookie={
-                        cat.slug === "best-rookie-new-wav"
-                      }
-                      disabled={!isPhase1 || isSaving}
-                    />
+                  {/* Existing Saved Nominations List */}
+                  {savedList.length > 0 && (
+                    <div className="space-y-2">
+                      {savedList.map((nom, idx) => {
+                        const nomBusy = busyNomId === nom.id;
+                        const reasonDraft = reasonEdits[nom.id] ?? "";
+                        const reasonDirty =
+                          reasonDraft.trim() !== (nom.reason ?? "").trim();
+
+                        return (
+                          <div
+                            key={nom.id}
+                            className="rounded-xl border border-emerald-400/25 bg-black/35 p-3 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2.5">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="font-mono text-[11px] font-bold text-gold-300 shrink-0">
+                                  #{idx + 1}
+                                </span>
+
+                                {cat.category_type === "MEMBER" &&
+                                  nom.target_member && (
+                                    <>
+                                      <MemberAvatar
+                                        src={nom.target_member.avatar_url}
+                                        discordId={nom.target_member.discord_id}
+                                        alt={nom.target_member.display_name}
+                                        size={256}
+                                        className="h-8 w-8 rounded-full border border-gold-400/40 shrink-0"
+                                      />
+                                      <div className="min-w-0">
+                                        <div className="text-xs font-bold text-white truncate">
+                                          {nom.target_member.display_name}
+                                        </div>
+                                        <div className="text-[11px] text-slate-400 truncate">
+                                          @{nom.target_member.username}
+                                        </div>
+                                      </div>
+                                    </>
+                                  )}
+
+                                {cat.category_type === "DUO" && (
+                                  <>
+                                    <div className="flex items-center -space-x-2 shrink-0">
+                                      <MemberAvatar
+                                        src={nom.duo_member_1?.avatar_url}
+                                        discordId={nom.duo_member_1_id}
+                                        alt={
+                                          nom.duo_member_1?.display_name ??
+                                          "Member 1"
+                                        }
+                                        size={256}
+                                        className="h-7 w-7 rounded-full border border-fuchsia-400/50"
+                                      />
+                                      <MemberAvatar
+                                        src={nom.duo_member_2?.avatar_url}
+                                        discordId={nom.duo_member_2_id}
+                                        alt={
+                                          nom.duo_member_2?.display_name ??
+                                          "Member 2"
+                                        }
+                                        size={256}
+                                        className="h-7 w-7 rounded-full border border-fuchsia-400/50"
+                                      />
+                                    </div>
+                                    <div className="min-w-0">
+                                      <div className="text-xs font-bold text-white truncate">
+                                        {nom.duo_member_1?.display_name ??
+                                          nom.duo_member_1_id}{" "}
+                                        ×{" "}
+                                        {nom.duo_member_2?.display_name ??
+                                          nom.duo_member_2_id}
+                                      </div>
+                                      <div className="text-[11px] text-slate-400 truncate">
+                                        @{nom.duo_member_1?.username ?? ""}{" "}
+                                        &amp; @
+                                        {nom.duo_member_2?.username ?? ""}
+                                      </div>
+                                    </div>
+                                  </>
+                                )}
+
+                                {cat.category_type === "CUSTOM" && (
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-bold text-white truncate">
+                                      {nom.custom_value}
+                                    </div>
+                                    <div className="text-[10px] text-slate-400">
+                                      Equal weight (1 count)
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+
+                              {isPhase1 && (
+                                <button
+                                  type="button"
+                                  disabled={nomBusy}
+                                  onClick={() => handleRemoveNomination(nom)}
+                                  className="rounded-lg border border-white/10 bg-white/[0.04] p-1.5 text-slate-400 hover:border-rose-400/40 hover:text-rose-300 transition shrink-0"
+                                  title="Remove nomination"
+                                >
+                                  {nomBusy ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  )}
+                                </button>
+                              )}
+                            </div>
+
+                            {/* Editable Context Reason */}
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                maxLength={240}
+                                disabled={!isPhase1 || nomBusy}
+                                value={reasonDraft}
+                                onChange={(e) =>
+                                  setReasonEdits((prev) => ({
+                                    ...prev,
+                                    [nom.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Optional reason / iconic moment..."
+                                className="flex-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-gold-400/40 focus:outline-none disabled:opacity-60"
+                              />
+                              {isPhase1 && reasonDirty && (
+                                <button
+                                  type="button"
+                                  disabled={nomBusy}
+                                  onClick={() => handleSaveReason(nom)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-gold-400/40 bg-gold-500/15 px-2.5 py-1 text-[11px] font-semibold text-gold-300 hover:bg-gold-500/25 transition shrink-0"
+                                >
+                                  <Save className="h-3 w-3" />
+                                  Save
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   )}
 
-                  {cat.category_type === "DUO" && (
-                    <DuoSearchSelect
-                      member1={draft.duo1}
-                      member2={draft.duo2}
-                      onChange={(m1, m2) =>
-                        updateDraft(cat.id, { duo1: m1, duo2: m2 })
-                      }
-                      disabled={!isPhase1 || isSaving}
-                    />
-                  )}
+                  {/* Add Nomination Form (when Phase 1 is open & slots remain) */}
+                  {isPhase1 && !slotsFull && (
+                    <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3.5 space-y-3">
+                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        <span>
+                          Add Pick #{savedList.length + 1} of {maxSlots}
+                        </span>
+                        {cat.category_type === "DUO" && (
+                          <span className="inline-flex items-center gap-1 text-fuchsia-300">
+                            <Users className="h-3 w-3" />
+                            Max 2 pairs
+                          </span>
+                        )}
+                      </div>
 
-                  {cat.category_type === "CUSTOM" && (
-                    <CustomNominationInput
-                      categoryId={cat.id}
-                      value={draft.customValue}
-                      onChange={(val) =>
-                        updateDraft(cat.id, { customValue: val })
-                      }
-                      disabled={!isPhase1 || isSaving}
-                    />
-                  )}
+                      {cat.category_type === "MEMBER" && (
+                        <MemberSearchSelect
+                          value={draft.targetMember}
+                          onSelect={(m) =>
+                            updateDraft(cat.id, { targetMember: m })
+                          }
+                          excludeDiscordIds={excludedMemberIds}
+                          highlight2026Rookie={
+                            cat.slug === "best-rookie-new-wav"
+                          }
+                          disabled={isAdding}
+                        />
+                      )}
 
-                  {/* Optional Reason / Context */}
-                  <div>
-                    <input
-                      type="text"
-                      maxLength={240}
-                      disabled={!isPhase1 || isSaving}
-                      value={draft.reason}
-                      onChange={(e) =>
-                        updateDraft(cat.id, { reason: e.target.value })
-                      }
-                      placeholder="Optional reason / iconic moment context..."
-                      className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-gold-400/50 focus:outline-none disabled:opacity-50"
-                    />
-                  </div>
-                </div>
+                      {cat.category_type === "DUO" && (
+                        <DuoSearchSelect
+                          member1={draft.duo1}
+                          member2={draft.duo2}
+                          existingPairKeys={existingPairKeys}
+                          onChange={(m1, m2) =>
+                            updateDraft(cat.id, { duo1: m1, duo2: m2 })
+                          }
+                          disabled={isAdding}
+                        />
+                      )}
 
-                {/* Action Row */}
-                <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
-                  <div className="text-xs min-h-[16px]">
-                    {catFeedback && (
-                      <span
-                        className={
-                          catFeedback.type === "ok"
-                            ? "text-emerald-300"
-                            : "text-rose-300"
+                      {cat.category_type === "CUSTOM" && (
+                        <CustomNominationInput
+                          categoryId={cat.id}
+                          value={draft.customValue}
+                          existingNormalizedValues={existingCustomNorms}
+                          onChange={(val) =>
+                            updateDraft(cat.id, { customValue: val })
+                          }
+                          disabled={isAdding}
+                        />
+                      )}
+
+                      <input
+                        type="text"
+                        maxLength={240}
+                        disabled={isAdding}
+                        value={draft.reason}
+                        onChange={(e) =>
+                          updateDraft(cat.id, { reason: e.target.value })
                         }
-                      >
-                        {catFeedback.msg}
-                      </span>
-                    )}
-                  </div>
+                        placeholder="Optional reason / iconic moment context..."
+                        className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-gold-400/50 focus:outline-none disabled:opacity-50"
+                      />
 
-                  {isPhase1 && (
-                    <div className="flex items-center gap-2">
-                      {saved && (
+                      <div className="flex justify-end">
                         <button
                           type="button"
-                          disabled={isSaving}
-                          onClick={() => handleDelete(cat.id)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-slate-300 hover:border-rose-400/40 hover:text-rose-300 transition"
+                          disabled={isAdding}
+                          onClick={() => handleAddNomination(cat)}
+                          className="btn-gold inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          Clear
+                          {isAdding ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Plus className="h-3.5 w-3.5" />
+                          )}
+                          Add Nomination
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={isSaving}
-                        onClick={() => handleSave(cat)}
-                        className="btn-gold inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs"
-                      >
-                        {isSaving ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Save className="h-3.5 w-3.5" />
-                        )}
-                        {saved ? "Update" : "Submit"}
-                      </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {isPhase1 && slotsFull && (
+                    <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/5 px-3.5 py-2 text-[11px] text-emerald-200/90">
+                      All {maxSlots}/{maxSlots} equal-weight slots filled —
+                      remove a pick above if you want to swap it.
                     </div>
                   )}
                 </div>
+
+                {/* Feedback Footer */}
+                {catFeedback && (
+                  <div className="pt-2 border-t border-white/[0.06] text-xs">
+                    <span
+                      className={
+                        catFeedback.type === "ok"
+                          ? "text-emerald-300"
+                          : "text-rose-300"
+                      }
+                    >
+                      {catFeedback.msg}
+                    </span>
+                  </div>
+                )}
               </div>
             );
           })}

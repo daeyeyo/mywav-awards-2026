@@ -100,11 +100,17 @@ export async function GET() {
     const promotedSet = promotedKeysByCat.get(cat.id) ?? new Set<string>();
 
     if (cat.category_type === "MEMBER") {
-      const counts = new Map<string, { count: number; reasons: string[] }>();
+      const counts = new Map<
+        string,
+        { voters: Set<string>; reasons: string[] }
+      >();
       for (const n of catNoms) {
         if (!n.target_discord_id) continue;
-        const cur = counts.get(n.target_discord_id) ?? { count: 0, reasons: [] };
-        cur.count += 1;
+        const cur = counts.get(n.target_discord_id) ?? {
+          voters: new Set<string>(),
+          reasons: [],
+        };
+        cur.voters.add(n.nominator_discord_id);
         if (n.reason) cur.reasons.push(n.reason);
         counts.set(n.target_discord_id, cur);
       }
@@ -123,7 +129,7 @@ export async function GET() {
             subtitle: m ? `@${m.username}` : discordId,
             avatar_url: m?.avatar_url ?? null,
             secondary_avatar_url: null,
-            count: info.count,
+            count: info.voters.size,
             reasons: info.reasons.slice(0, 5),
             already_promoted: promotedSet.has(discordId),
           };
@@ -132,17 +138,17 @@ export async function GET() {
     } else if (cat.category_type === "DUO") {
       const counts = new Map<
         string,
-        { m1: string; m2: string; count: number; reasons: string[] }
+        { m1: string; m2: string; voters: Set<string>; reasons: string[] }
       >();
       for (const n of catNoms) {
         if (!n.duo_pair_key || !n.duo_member_1_id || !n.duo_member_2_id) continue;
         const cur = counts.get(n.duo_pair_key) ?? {
           m1: n.duo_member_1_id,
           m2: n.duo_member_2_id,
-          count: 0,
+          voters: new Set<string>(),
           reasons: [],
         };
-        cur.count += 1;
+        cur.voters.add(n.nominator_discord_id);
         if (n.reason) cur.reasons.push(n.reason);
         counts.set(n.duo_pair_key, cur);
       }
@@ -162,7 +168,7 @@ export async function GET() {
             subtitle: `@${mem1?.username ?? info.m1} & @${mem2?.username ?? info.m2}`,
             avatar_url: mem1?.avatar_url ?? null,
             secondary_avatar_url: mem2?.avatar_url ?? null,
-            count: info.count,
+            count: info.voters.size,
             reasons: info.reasons.slice(0, 5),
             already_promoted: promotedSet.has(pairKey),
           };
@@ -171,7 +177,7 @@ export async function GET() {
     } else {
       const counts = new Map<
         string,
-        { labels: Set<string>; count: number; reasons: string[] }
+        { labels: Set<string>; voters: Set<string>; reasons: string[] }
       >();
       for (const n of catNoms) {
         const norm = (n.custom_normalized ?? "").trim();
@@ -179,11 +185,11 @@ export async function GET() {
         if (!norm || !raw) continue;
         const cur = counts.get(norm) ?? {
           labels: new Set<string>(),
-          count: 0,
+          voters: new Set<string>(),
           reasons: [],
         };
         cur.labels.add(raw);
-        cur.count += 1;
+        cur.voters.add(n.nominator_discord_id);
         if (n.reason) cur.reasons.push(n.reason);
         counts.set(norm, cur);
       }
@@ -192,7 +198,7 @@ export async function GET() {
         .map(([norm, info]) => ({
           custom_normalized: norm,
           sample_labels: Array.from(info.labels),
-          count: info.count,
+          count: info.voters.size,
           reasons: info.reasons.slice(0, 5),
           cluster_id: 0,
         }))

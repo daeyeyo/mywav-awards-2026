@@ -12,6 +12,7 @@ interface MemberSearchSelectProps {
   placeholder?: string;
   highlight2026Rookie?: boolean;
   excludeDiscordId?: string | null;
+  excludeDiscordIds?: string[];
   disabled?: boolean;
 }
 
@@ -21,6 +22,7 @@ export function MemberSearchSelect({
   placeholder = "Search display name or @username...",
   highlight2026Rookie = false,
   excludeDiscordId = null,
+  excludeDiscordIds = [],
   disabled = false,
 }: MemberSearchSelectProps) {
   const [query, setQuery] = useState("");
@@ -54,9 +56,11 @@ export function MemberSearchSelect({
         if (res.ok) {
           const data = await res.json();
           const list = (data.members ?? []) as ServerMember[];
+          const excluded = new Set<string>(excludeDiscordIds);
+          if (excludeDiscordId) excluded.add(excludeDiscordId);
           setResults(
-            excludeDiscordId
-              ? list.filter((m) => m.discord_id !== excludeDiscordId)
+            excluded.size > 0
+              ? list.filter((m) => !excluded.has(m.discord_id))
               : list
           );
         }
@@ -65,7 +69,7 @@ export function MemberSearchSelect({
       }
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [query, open, excludeDiscordId]);
+  }, [query, open, excludeDiscordId, excludeDiscordIds]);
 
   if (value) {
     return (
