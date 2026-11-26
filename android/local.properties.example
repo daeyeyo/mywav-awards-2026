@@ -1,0 +1,6 @@
+# Copy to android/local.properties if ../.env.local is not present
+# sdk.dir=C:\\Users\\YOUR_USER\\AppData\\Local\\Android\\Sdk
+NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-supabase-anon-key
+ADMIN_DISCORD_IDS=123456789012345678
+NEXT_PUBLIC_SITE_URL=https://mywav-awards-2026.vercel.app
