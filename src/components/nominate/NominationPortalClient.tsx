@@ -688,6 +688,7 @@ export function NominationPortalClient({
                       {cat.category_type === "CUSTOM" && (
                         <CustomNominationInput
                           categoryId={cat.id}
+                          categorySlug={cat.slug}
                           value={draft.customValue}
                           existingNormalizedValues={existingCustomNorms}
                           onChange={(val) =>

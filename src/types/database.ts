@@ -116,3 +116,13 @@ export interface CustomSuggestion {
   label: string;
   count: number;
 }
+
+export type DiscordOptionCategory = "bot" | "vc" | "haus";
+
+export interface DiscordOptionItem {
+  id: string;
+  label: string;
+  subtitle: string | null;
+  avatar_url: string | null;
+  kind: "bot" | "voice" | "stage" | "channel" | "forum" | "thread";
+}
