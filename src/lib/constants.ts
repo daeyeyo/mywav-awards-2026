@@ -12,50 +12,103 @@ export const PHASE_META: Record<
 > = {
   PHASE_1_NOMINATION: {
     code: "01",
-    label: "Phase 1 · Open Nominations",
-    shortLabel: "Nominations Open",
+    label: "Phase 1 · Nominates",
+    shortLabel: "Nominates Open",
     description:
-      "Verified MYWAV Discord members submit 1 nomination per category across all 24 awards.",
+      "Members submit 1 nomination per category across all 24 awards while admins prepare the shortlist.",
     accentClass: "text-emerald-300 border-emerald-400/30 bg-emerald-500/10",
   },
   PHASE_2_SHORTLISTING: {
-    code: "02",
-    label: "Phase 2 · Committee Shortlisting",
-    shortLabel: "Shortlisting",
+    code: "01",
+    label: "Phase 1 · Nominates (Admin Review)",
+    shortLabel: "Admin Review",
     description:
-      "Nominations are locked while admins tally member votes, merge custom entries, and finalize Top 4–5 nominees.",
+      "Nominations are locked while admins tally member votes, merge custom entries, and approve finalists.",
     accentClass: "text-amber-300 border-amber-400/30 bg-amber-500/10",
   },
   PHASE_3_VOTING: {
-    code: "03",
-    label: "Phase 3 · Official Voting",
+    code: "02",
+    label: "Phase 2 · Voting",
     shortLabel: "Voting Open",
     description:
-      "Public voting is open! Cast 1 full ballot every day (resets 00:00 MYT) and collect your VIP receipt.",
+      "Public voting is open on admin-approved finalists! Cast 1 full ballot daily (resets 00:00 MYT).",
     accentClass: "text-gold-300 border-gold-400/40 bg-gold-500/15",
   },
   PHASE_4_BLIND: {
-    code: "04",
-    label: "Phase 4 · Final 48h Blind Voting",
+    code: "02",
+    label: "Phase 2 · Voting (Blind Finale)",
     shortLabel: "Blind Voting",
     description:
-      "Final 48 hours! Live percentage bars are hidden to build maximum suspense before D-Day.",
+      "Final stretch of Phase 2 Voting! Live percentage bars are hidden to build suspense before Ceremony Night.",
     accentClass: "text-fuchsia-300 border-fuchsia-400/30 bg-fuchsia-500/10",
   },
   PHASE_5_CEREMONY: {
-    code: "05",
-    label: "Phase 5 · D-Day Ceremony",
-    shortLabel: "Ceremony Live Soon",
+    code: "03",
+    label: "Phase 3 · The Ceremony",
+    shortLabel: "The Ceremony",
     description:
-      "Voting is closed! Tune in to the MYWAV Discord stage as winners are crowned live.",
+      "Voting is closed! Join the Malaysian WAV Community Discord Stage as winners are crowned live.",
     accentClass: "text-sky-300 border-sky-400/30 bg-sky-500/10",
   },
 };
+
+export interface SimplePhaseRoadmapItem {
+  step: 1 | 2 | 3;
+  code: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  href: string;
+}
+
+export const THREE_PHASE_ROADMAP: SimplePhaseRoadmapItem[] = [
+  {
+    step: 1,
+    code: "PHASE 01",
+    title: "Nominates",
+    subtitle: "Submissions & Admin Shortlist",
+    description:
+      "Verified Malaysian WAV members nominate across 24 categories; admins review, merge duplicates, and approve top finalists.",
+    href: "/nominate",
+  },
+  {
+    step: 2,
+    code: "PHASE 02",
+    title: "Voting",
+    subtitle: "Daily Official Ballots",
+    description:
+      "Members vote daily (resets 00:00 MYT) on admin-approved top candidates and download their official VIP ballot receipt.",
+    href: "/vote",
+  },
+  {
+    step: 3,
+    code: "PHASE 03",
+    title: "The Ceremony",
+    subtitle: "Live Award Reveal & Celebration",
+    description:
+      "Voting closes and all winners are revealed live on the MYWAV Discord VC / Stage with dramatic drumrolls and confetti.",
+    href: "/ceremony",
+  },
+];
+
+export function getSimplePhaseStep(phase: EventPhase): 1 | 2 | 3 {
+  switch (phase) {
+    case "PHASE_1_NOMINATION":
+    case "PHASE_2_SHORTLISTING":
+      return 1;
+    case "PHASE_3_VOTING":
+    case "PHASE_4_BLIND":
+      return 2;
+    case "PHASE_5_CEREMONY":
+      return 3;
+  }
+}
 
 export const TIER_META: Record<
   CategoryTier,
   {
     label: string;
+    shortName: string;
     subtitle: string;
     badgeClass: string;
     glowClass: string;
@@ -63,6 +116,7 @@ export const TIER_META: Record<
 > = {
   TIER_1: {
     label: "TIER 1 · SPECIAL & COMMUNITY AWARDS",
+    shortName: "Special",
     subtitle: "8 Community & Culture Honors",
     badgeClass:
       "border-slate-300/30 bg-slate-200/10 text-slate-200",
@@ -70,6 +124,7 @@ export const TIER_META: Record<
   },
   TIER_2: {
     label: "TIER 2 · MYWAV BONSANG AWARDS",
+    shortName: "Bonsang",
     subtitle: "9 Bots, Games, Events & Gaming Honors",
     badgeClass:
       "border-sky-300/30 bg-sky-400/10 text-sky-200",
@@ -77,6 +132,7 @@ export const TIER_META: Record<
   },
   TIER_3: {
     label: "TIER 3 · MYWAV DAESANG AWARDS",
+    shortName: "Daesang",
     subtitle: "7 Grand Honors of MYWAV 2026",
     badgeClass:
       "border-gold-400/40 bg-gold-500/15 text-gold-300",

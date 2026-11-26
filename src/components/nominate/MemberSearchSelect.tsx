@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, Search, Sparkles, X } from "lucide-react";
-import { cn, resolveAvatarUrl } from "@/lib/utils";
+import { MemberAvatar } from "@/components/MemberAvatar";
+import { cn } from "@/lib/utils";
 import type { ServerMember } from "@/types/database";
 
 interface MemberSearchSelectProps {
@@ -70,10 +71,12 @@ export function MemberSearchSelect({
     return (
       <div className="flex items-center justify-between gap-3 rounded-xl border border-gold-400/40 bg-gold-500/10 px-3.5 py-2.5">
         <div className="flex items-center gap-3 min-w-0">
-          <img
-            src={resolveAvatarUrl(value.avatar_url, value.discord_id)}
+          <MemberAvatar
+            src={value.avatar_url}
+            discordId={value.discord_id}
             alt={value.display_name}
-            className="h-9 w-9 rounded-full object-cover border border-gold-400/50 shrink-0"
+            size={256}
+            className="h-9 w-9 rounded-full border border-gold-400/50 shrink-0"
           />
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -149,10 +152,12 @@ export function MemberSearchSelect({
                 )}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <img
-                    src={resolveAvatarUrl(member.avatar_url, member.discord_id)}
+                  <MemberAvatar
+                    src={member.avatar_url}
+                    discordId={member.discord_id}
                     alt={member.display_name}
-                    className="h-8 w-8 rounded-full object-cover border border-white/15 shrink-0"
+                    size={256}
+                    className="h-8 w-8 rounded-full border border-white/15 shrink-0"
                   />
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">

@@ -1,26 +1,39 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import confetti from "canvas-confetti";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
   ArrowRight,
-  Crown,
+  Check,
+  ClipboardCheck,
+  Copy,
+  Drum,
+  Eye,
+  EyeOff,
   List,
   Loader2,
   Maximize2,
+  MessageSquareText,
   Minimize2,
   Sparkles,
+  Trophy,
   Volume2,
   VolumeX,
   X,
 } from "lucide-react";
 import { TIER_META } from "@/lib/constants";
 import { CeremonyAudioEngine } from "@/lib/drumrollAudio";
-import { cn, resolveAvatarUrl } from "@/lib/utils";
-import type { Category, EventPhase, OfficialNominee } from "@/types/database";
+import { MemberAvatar } from "@/components/MemberAvatar";
+import { cn } from "@/lib/utils";
+import type {
+  Category,
+  CategoryTier,
+  EventPhase,
+  OfficialNominee,
+} from "@/types/database";
 
 interface LiveCategoryResult {
   category: Category;
@@ -47,6 +60,13 @@ export function LiveCeremonyClient() {
   const [muted, setMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // VC / Stage Hosting enhancements
+  const [tierFilter, setTierFilter] = useState<CategoryTier | "ALL">("ALL");
+  const [showHostCue, setShowHostCue] = useState(true);
+  const [cleanMode, setCleanMode] = useState(false);
+  const [revealedIds, setRevealedIds] = useState<number[]>([]);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const audioRef = useRef<CeremonyAudioEngine | null>(null);
@@ -94,7 +114,7 @@ export function LiveCeremonyClient() {
     frame();
   }, []);
 
-  // Trigger audio/confetti cues when stageStep changes
+  // Track revealed categories & play audio cues
   useEffect(() => {
     const engine = audioRef.current;
     if (!engine) return;
@@ -107,8 +127,14 @@ export function LiveCeremonyClient() {
     } else if (stageStep === 3) {
       engine.playWinnerFanfare();
       triggerWinnerBurst();
+      const catId = items[catIndex]?.category.id;
+      if (catId) {
+        setRevealedIds((prev) =>
+          prev.includes(catId) ? prev : [...prev, catId]
+        );
+      }
     }
-  }, [stageStep, catIndex, triggerWinnerBurst]);
+  }, [stageStep, catIndex, items, triggerWinnerBurst]);
 
   const goForward = useCallback(() => {
     if (items.length === 0) return;
@@ -159,6 +185,14 @@ export function LiveCeremonyClient() {
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         goBack();
+      } else if (e.key.toLowerCase() === "d") {
+        setStageStep(2);
+      } else if (e.key.toLowerCase() === "r") {
+        setStageStep(3);
+      } else if (e.key.toLowerCase() === "h") {
+        setShowHostCue((prev) => !prev);
+      } else if (e.key.toLowerCase() === "c") {
+        setCleanMode((prev) => !prev);
       } else if (e.key.toLowerCase() === "m") {
         toggleMute();
       } else if (e.key.toLowerCase() === "f") {
@@ -172,6 +206,54 @@ export function LiveCeremonyClient() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [goForward, goBack, toggleMute, toggleFullscreen, drawerOpen]);
+
+  const filteredItems = useMemo(() => {
+    if (tierFilter === "ALL") return items;
+    return items.filter((item) => item.category.tier === tierFilter);
+  }, [items, tierFilter]);
+
+  const copyWinnerRecap = async (item: LiveCategoryResult) => {
+    if (!item.winner) return;
+    const tierShort = TIER_META[item.category.tier].shortName;
+    const handle = item.winner.subtitle ? ` (${item.winner.subtitle})` : "";
+    const text = [
+      `🏆 **MYWAV AWARDS 2026 — ${tierShort.toUpperCase()} WINNER**`,
+      `**Category #${item.category.sort_order}:** ${item.category.name}`,
+      `👑 **Winner:** ${item.winner.display_name}${handle}`,
+      `📊 **Vote Share:** ${item.winner.vote_percentage.toFixed(1)}% (${item.winner.vote_count}/${item.total_votes} votes)`,
+    ].join("\n");
+
+    await navigator.clipboard.writeText(text).catch(() => undefined);
+    setCopiedId(String(item.category.id));
+    window.setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const copyAllRevealedRecap = async () => {
+    const revealedList = items.filter(
+      (i) => revealedIds.includes(i.category.id) && i.winner
+    );
+    const targetList =
+      revealedList.length > 0
+        ? revealedList
+        : items.filter((i) => i.winner !== null);
+
+    if (targetList.length === 0) return;
+
+    const lines = [
+      "✨ **MYWAV AWARDS 2026 — OFFICIAL WINNERS RECAP** ✨",
+      "_Malaysian WAV Community_",
+      "",
+      ...targetList.map((item) => {
+        const tierShort = TIER_META[item.category.tier].shortName;
+        const handle = item.winner?.subtitle ? ` (${item.winner.subtitle})` : "";
+        return `• **[${tierShort}] ${item.category.name}** — 🏆 **${item.winner?.display_name}**${handle} (${item.winner?.vote_percentage.toFixed(1)}%)`;
+      }),
+    ];
+
+    await navigator.clipboard.writeText(lines.join("\n")).catch(() => undefined);
+    setCopiedId("all");
+    window.setTimeout(() => setCopiedId(null), 2200);
+  };
 
   if (loading) {
     return (
@@ -202,6 +284,23 @@ export function LiveCeremonyClient() {
     "4. Winner Reveal",
   ];
 
+  // Context-aware Host Cue / MC Prompt (hidden when Clean Broadcast Mode is active)
+  const hostCueText = (() => {
+    if (stageStep === 0) {
+      return `Welcome VC/Stage to Category #${current.category.sort_order} (${tierMeta.shortName}). Read "${current.category.name}" and ask chat for early predictions before revealing finalists.`;
+    }
+    if (stageStep === 1) {
+      return `Introduce all ${current.nominees.length} finalists one by one. Read their campaign quotes aloud and build hype before hitting Drumroll (D).`;
+    }
+    if (stageStep === 2) {
+      return `Hold the drumroll for 3–5 seconds while reading the category tension line. Hit Space or Reveal Winner (R) when ready!`;
+    }
+    if (current.winner) {
+      return `Announce "${current.winner.display_name}" (${current.winner.vote_percentage.toFixed(1)}% share, ${current.winner.vote_count}/${current.total_votes} votes). Invite them on stage or copy recap to Discord!`;
+    }
+    return "No votes recorded for this category yet.";
+  })();
+
   return (
     <div
       ref={stageRef}
@@ -221,67 +320,169 @@ export function LiveCeremonyClient() {
       </div>
 
       {/* Top Presenter HUD */}
-      <header className="relative z-20 flex items-center justify-between px-6 py-4 border-b border-white/10 bg-black/40 backdrop-blur-md">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/admin"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300 hover:text-white transition"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Admin
-          </Link>
-          <div className="flex items-center gap-2">
-            <Crown className="h-5 w-5 text-gold-300" />
-            <span className="font-display text-sm font-extrabold tracking-wider cosmo-holo-text">
-              MYWAV AWARDS 2026 · LIVE STAGE
-            </span>
+      {!cleanMode ? (
+        <header className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 border-b border-white/10 bg-black/50 backdrop-blur-md">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/admin"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300 hover:text-white transition"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Admin
+            </Link>
+            <div className="flex items-center gap-3">
+              <img
+                src="/logos/mywav-horizontal-alt.png"
+                alt="MYWAV Stage Brand Lockup"
+                className="h-6 sm:h-7 w-auto object-contain"
+              />
+              <div className="hidden sm:flex flex-col leading-tight border-l border-white/15 pl-3">
+                <span className="font-display text-xs font-extrabold tracking-wider cosmo-holo-text">
+                  MYWAV AWARDS 2026 · LIVE STAGE
+                </span>
+                <span className="text-[10px] uppercase tracking-[0.2em] text-slate-400">
+                  Malaysian WAV Community
+                </span>
+              </div>
+            </div>
+            {effectivePhase !== "PHASE_5_CEREMONY" && (
+              <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                Rehearsal Mode
+              </span>
+            )}
           </div>
-          {effectivePhase !== "PHASE_5_CEREMONY" && (
-            <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
-              Rehearsal Mode ({effectivePhase})
-            </span>
-          )}
-        </div>
 
-        <div className="flex items-center gap-2">
-          <span className="hidden sm:inline font-mono text-xs text-slate-400 mr-2">
-            Award {catIndex + 1} / {items.length} · {stepNames[stageStep]}
-          </span>
+          {/* Quick Tier Filter + HUD Actions */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="hidden lg:flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-1">
+              {(["ALL", "TIER_1", "TIER_2", "TIER_3"] as const).map((tf) => {
+                const label =
+                  tf === "ALL" ? "All (24)" : TIER_META[tf].shortName;
+                const active = tierFilter === tf;
+                return (
+                  <button
+                    key={tf}
+                    type="button"
+                    onClick={() => {
+                      setTierFilter(tf);
+                      if (tf !== "ALL") {
+                        const firstIdx = items.findIndex(
+                          (i) => i.category.tier === tf
+                        );
+                        if (firstIdx >= 0) {
+                          setCatIndex(firstIdx);
+                          setStageStep(0);
+                        }
+                      }
+                    }}
+                    className={cn(
+                      "rounded-lg px-2.5 py-1 text-[11px] font-semibold transition",
+                      active
+                        ? "bg-gold-500/25 text-gold-200"
+                        : "text-slate-400 hover:text-white"
+                    )}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <span className="hidden sm:inline font-mono text-xs text-slate-400 mx-1">
+              #{catIndex + 1}/{items.length} · {stepNames[stageStep]}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setShowHostCue((prev) => !prev)}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs transition",
+                showHostCue
+                  ? "border-gold-400/40 bg-gold-500/15 text-gold-200"
+                  : "border-white/10 bg-white/[0.04] text-slate-300"
+              )}
+              title="Toggle Host Cue / MC Prompt (H)"
+            >
+              <MessageSquareText className="h-3.5 w-3.5" />
+              MC Cue
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCleanMode(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10 transition"
+              title="Clean Broadcast View for Screen Share (C)"
+            >
+              <EyeOff className="h-3.5 w-3.5" />
+              Clean View
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10 transition"
+              title="Jump to Category (G)"
+            >
+              <List className="h-3.5 w-3.5" />
+              Categories
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleMute}
+              className="rounded-xl border border-white/10 bg-white/[0.04] p-2 text-slate-200 hover:bg-white/10 transition"
+              title="Mute / Unmute Audio (M)"
+            >
+              {muted ? (
+                <VolumeX className="h-4 w-4 text-rose-300" />
+              ) : (
+                <Volume2 className="h-4 w-4 text-gold-300" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              className="rounded-xl border border-white/10 bg-white/[0.04] p-2 text-slate-200 hover:bg-white/10 transition"
+              title="Fullscreen (F)"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-4 w-4" />
+              ) : (
+                <Maximize2 className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+        </header>
+      ) : (
+        /* Subtle floating restore button in Clean Broadcast Mode */
+        <div className="fixed right-4 top-4 z-30 opacity-20 hover:opacity-100 transition-opacity">
           <button
             type="button"
-            onClick={() => setDrawerOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10 transition"
-            title="Jump to Category (G)"
+            onClick={() => setCleanMode(false)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-black/80 px-3 py-1.5 text-xs text-slate-200"
+            title="Show Presenter Controls (C)"
           >
-            <List className="h-3.5 w-3.5" />
-            Categories
-          </button>
-          <button
-            type="button"
-            onClick={toggleMute}
-            className="rounded-xl border border-white/10 bg-white/[0.04] p-2 text-slate-200 hover:bg-white/10 transition"
-            title="Mute / Unmute Audio (M)"
-          >
-            {muted ? (
-              <VolumeX className="h-4 w-4 text-rose-300" />
-            ) : (
-              <Volume2 className="h-4 w-4 text-gold-300" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            className="rounded-xl border border-white/10 bg-white/[0.04] p-2 text-slate-200 hover:bg-white/10 transition"
-            title="Fullscreen (F)"
-          >
-            {isFullscreen ? (
-              <Minimize2 className="h-4 w-4" />
-            ) : (
-              <Maximize2 className="h-4 w-4" />
-            )}
+            <Eye className="h-3.5 w-3.5" />
+            Show HUD (C)
           </button>
         </div>
-      </header>
+      )}
+
+      {/* Admin-Only Host Cue / MC Prompt (Hidden in Clean Broadcast Mode) */}
+      {!cleanMode && showHostCue && (
+        <div className="relative z-20 mx-auto mt-3 w-[calc(100%-3rem)] max-w-4xl rounded-xl border border-sky-400/30 bg-sky-950/40 backdrop-blur-md px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-sky-100">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="rounded-md bg-sky-400/20 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-sky-300 shrink-0">
+              HOST MC CUE
+            </span>
+            <span className="truncate sm:whitespace-normal">{hostCueText}</span>
+          </div>
+          <span className="hidden md:inline font-mono text-[10px] text-sky-300/80 shrink-0">
+            Press C for Clean Screen-Share
+          </span>
+        </div>
+      )}
 
       {/* Main 16:9 Stage Canvas */}
       <main className="relative z-10 flex-1 flex items-center justify-center px-6 py-8">
@@ -295,6 +496,12 @@ export function LiveCeremonyClient() {
               transition={{ duration: 0.45 }}
               className="max-w-4xl text-center space-y-6"
             >
+              <img
+                src="/logos/mywav-horizontal-alt.png"
+                alt="MYWAV Awards 2026"
+                className="mx-auto h-7 sm:h-8 w-auto object-contain opacity-90"
+              />
+
               <div
                 className={cn(
                   "inline-flex items-center gap-2 rounded-full border px-5 py-2 text-xs font-bold tracking-[0.25em]",
@@ -329,7 +536,7 @@ export function LiveCeremonyClient() {
             >
               <div className="space-y-1">
                 <span className="text-xs font-bold uppercase tracking-[0.25em] text-gold-300">
-                  Official Nominees
+                  Official Finalists · {tierMeta.shortName}
                 </span>
                 <h2 className="font-display text-3xl sm:text-4xl font-extrabold text-white">
                   {current.category.name}
@@ -338,47 +545,73 @@ export function LiveCeremonyClient() {
 
               {current.nominees.length === 0 ? (
                 <p className="text-slate-400">
-                  No official nominees shortlisted for this category.
+                  No official finalists shortlisted for this category yet.
                 </p>
               ) : (
                 <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-5 justify-center">
-                  {current.nominees.map((nom, idx) => (
-                    <motion.div
-                      key={nom.id}
-                      initial={{ opacity: 0, y: 28, scale: 0.92 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      transition={{ delay: idx * 0.14, duration: 0.4 }}
-                      className="glass-card-gold relative overflow-hidden rounded-2xl p-5 flex flex-col items-center text-center space-y-3"
-                    >
-                      <div className="pointer-events-none absolute inset-0 holo-sheen opacity-60" />
-                      <span className="relative z-10 font-mono text-[10px] tracking-[0.2em] text-gold-300">
-                        FINALIST #{idx + 1}
-                      </span>
-                      <img
-                        src={resolveAvatarUrl(
-                          nom.avatar_url,
-                          nom.target_discord_id ?? nom.duo_member_1_id
-                        )}
-                        alt={nom.display_name}
-                        className="relative z-10 h-24 w-24 rounded-2xl object-cover border-2 border-gold-400/50 shadow-[0_0_24px_rgba(212,175,55,0.28)]"
-                      />
-                      <div className="relative z-10 w-full">
-                        <div className="font-display text-base font-bold text-white truncate">
-                          {nom.display_name}
-                        </div>
-                        {nom.subtitle && (
-                          <div className="text-xs text-slate-400 truncate">
-                            {nom.subtitle}
+                  {current.nominees.map((nom, idx) => {
+                    const isDuo = nom.nominee_type === "DUO";
+                    const primaryId =
+                      nom.target_discord_id ?? nom.duo_member_1_id;
+                    return (
+                      <motion.div
+                        key={nom.id}
+                        initial={{ opacity: 0, y: 28, scale: 0.92 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        transition={{ delay: idx * 0.14, duration: 0.4 }}
+                        className="glass-card-gold relative overflow-hidden rounded-2xl p-5 flex flex-col items-center text-center space-y-3"
+                      >
+                        <div className="pointer-events-none absolute inset-0 holo-sheen opacity-60" />
+                        <span className="relative z-10 font-mono text-[10px] tracking-[0.2em] text-gold-300">
+                          FINALIST #{idx + 1}
+                        </span>
+
+                        {isDuo &&
+                        (nom.secondary_avatar_url || nom.duo_member_2_id) ? (
+                          <div className="relative z-10 flex items-center -space-x-3">
+                            <MemberAvatar
+                              src={nom.avatar_url}
+                              discordId={primaryId}
+                              alt={nom.display_name}
+                              size={512}
+                              className="h-20 w-20 rounded-2xl border-2 border-gold-400/60 shadow-[0_0_24px_rgba(212,175,55,0.28)]"
+                            />
+                            <MemberAvatar
+                              src={nom.secondary_avatar_url}
+                              discordId={nom.duo_member_2_id}
+                              alt={nom.display_name}
+                              size={512}
+                              className="h-20 w-20 rounded-2xl border-2 border-gold-400/60 shadow-[0_0_24px_rgba(212,175,55,0.28)]"
+                            />
                           </div>
+                        ) : (
+                          <MemberAvatar
+                            src={nom.avatar_url}
+                            discordId={primaryId}
+                            alt={nom.display_name}
+                            size={512}
+                            className="relative z-10 h-28 w-28 rounded-2xl border-2 border-gold-400/60 shadow-[0_0_28px_rgba(212,175,55,0.3)]"
+                          />
                         )}
-                      </div>
-                      {nom.campaign_quote && (
-                        <p className="relative z-10 text-[11px] italic text-gold-200/80 line-clamp-2">
-                          &ldquo;{nom.campaign_quote}&rdquo;
-                        </p>
-                      )}
-                    </motion.div>
-                  ))}
+
+                        <div className="relative z-10 w-full">
+                          <div className="font-display text-base font-bold text-white truncate">
+                            {nom.display_name}
+                          </div>
+                          {nom.subtitle && (
+                            <div className="text-xs text-slate-400 truncate">
+                              {nom.subtitle}
+                            </div>
+                          )}
+                        </div>
+                        {nom.campaign_quote && (
+                          <p className="relative z-10 text-[11px] italic text-gold-200/80 line-clamp-2">
+                            &ldquo;{nom.campaign_quote}&rdquo;
+                          </p>
+                        )}
+                      </motion.div>
+                    );
+                  })}
                 </div>
               )}
             </motion.div>
@@ -397,7 +630,11 @@ export function LiveCeremonyClient() {
                 transition={{ repeat: Infinity, duration: 0.9 }}
                 className="mx-auto flex h-28 w-28 items-center justify-center rounded-full border-2 border-gold-300/70 bg-gold-500/20 shadow-[0_0_80px_rgba(212,175,55,0.55)]"
               >
-                <Crown className="h-14 w-14 text-gold-300" />
+                <img
+                  src="/logos/mywav-icon.png"
+                  alt="MYWAV Crest"
+                  className="h-16 w-16 object-contain"
+                />
               </motion.div>
 
               <div className="font-mono text-sm font-bold uppercase tracking-[0.35em] text-gold-300 animate-pulse">
@@ -409,8 +646,7 @@ export function LiveCeremonyClient() {
               </h2>
 
               <p className="text-sm text-slate-400">
-                Press <kbd className="rounded bg-white/10 px-2 py-0.5 text-gold-300">Space</kbd> or{" "}
-                <kbd className="rounded bg-white/10 px-2 py-0.5 text-gold-300">→</kbd> to crown the winner!
+                Malaysian WAV Community · Phase 3 Ceremony Reveal
               </p>
             </motion.div>
           )}
@@ -423,8 +659,14 @@ export function LiveCeremonyClient() {
               transition={{ type: "spring", stiffness: 210, damping: 18 }}
               className="w-full max-w-3xl text-center space-y-6"
             >
+              <img
+                src="/logos/mywav-horizontal-alt.png"
+                alt="MYWAV Awards 2026"
+                className="mx-auto h-7 sm:h-8 w-auto object-contain opacity-90"
+              />
+
               <div className="inline-flex items-center gap-2 rounded-full border border-gold-300/60 bg-gold-500/20 px-5 py-1.5 text-xs font-extrabold uppercase tracking-[0.28em] text-gold-200 shadow-[0_0_30px_rgba(212,175,55,0.35)]">
-                <Crown className="h-4 w-4 text-gold-300" />
+                <Trophy className="h-4 w-4 text-gold-300" />
                 MYWAV AWARDS 2026 WINNER
               </div>
 
@@ -438,34 +680,34 @@ export function LiveCeremonyClient() {
 
                   <div className="relative z-10 flex flex-col items-center space-y-5">
                     {current.winner.nominee_type === "DUO" &&
-                    current.winner.secondary_avatar_url ? (
+                    (current.winner.secondary_avatar_url ||
+                      current.winner.duo_member_2_id) ? (
                       <div className="flex items-center -space-x-5">
-                        <img
-                          src={resolveAvatarUrl(
-                            current.winner.avatar_url,
-                            current.winner.duo_member_1_id
-                          )}
+                        <MemberAvatar
+                          src={current.winner.avatar_url}
+                          discordId={current.winner.duo_member_1_id}
                           alt={current.winner.display_name}
-                          className="h-32 w-32 rounded-3xl object-cover border-4 border-gold-300 shadow-[0_0_40px_rgba(212,175,55,0.5)]"
+                          size={512}
+                          className="h-36 w-36 rounded-3xl border-4 border-gold-300 shadow-[0_0_40px_rgba(212,175,55,0.5)]"
                         />
-                        <img
-                          src={resolveAvatarUrl(
-                            current.winner.secondary_avatar_url,
-                            current.winner.duo_member_2_id
-                          )}
+                        <MemberAvatar
+                          src={current.winner.secondary_avatar_url}
+                          discordId={current.winner.duo_member_2_id}
                           alt={current.winner.display_name}
-                          className="h-32 w-32 rounded-3xl object-cover border-4 border-gold-300 shadow-[0_0_40px_rgba(212,175,55,0.5)]"
+                          size={512}
+                          className="h-36 w-36 rounded-3xl border-4 border-gold-300 shadow-[0_0_40px_rgba(212,175,55,0.5)]"
                         />
                       </div>
                     ) : (
-                      <img
-                        src={resolveAvatarUrl(
-                          current.winner.avatar_url,
+                      <MemberAvatar
+                        src={current.winner.avatar_url}
+                        discordId={
                           current.winner.target_discord_id ??
-                            current.winner.duo_member_1_id
-                        )}
+                          current.winner.duo_member_1_id
+                        }
                         alt={current.winner.display_name}
-                        className="h-36 w-36 rounded-3xl object-cover border-4 border-gold-300 shadow-[0_0_45px_rgba(212,175,55,0.55)]"
+                        size={512}
+                        className="h-40 w-40 rounded-3xl border-4 border-gold-300 shadow-[0_0_45px_rgba(212,175,55,0.55)]"
                       />
                     )}
 
@@ -504,6 +746,26 @@ export function LiveCeremonyClient() {
                         </span>
                       </div>
                     </div>
+
+                    {!cleanMode && (
+                      <button
+                        type="button"
+                        onClick={() => copyWinnerRecap(current)}
+                        className="mt-2 inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2 text-xs font-semibold text-white hover:bg-white/15 transition"
+                      >
+                        {copiedId === String(current.category.id) ? (
+                          <>
+                            <ClipboardCheck className="h-4 w-4 text-emerald-300" />
+                            Copied for Discord!
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-4 w-4 text-gold-300" />
+                            Copy Channel Recap
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -517,62 +779,98 @@ export function LiveCeremonyClient() {
       </main>
 
       {/* Bottom Presenter Control Bar */}
-      <footer className="relative z-20 flex items-center justify-between px-6 py-4 border-t border-white/10 bg-black/50 backdrop-blur-md">
-        <button
-          type="button"
-          onClick={goBack}
-          disabled={catIndex === 0 && stageStep === 0}
-          className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-40 transition"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Previous
-        </button>
+      {!cleanMode && (
+        <footer className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 border-t border-white/10 bg-black/55 backdrop-blur-md">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={goBack}
+              disabled={catIndex === 0 && stageStep === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-40 transition"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Previous
+            </button>
 
-        <div className="hidden md:flex items-center gap-2 text-xs text-slate-400">
-          <span>Controls:</span>
-          <kbd className="rounded bg-white/10 px-2 py-0.5 text-slate-200">
-            Space / →
-          </kbd>
-          <span>Next</span>
-          <kbd className="rounded bg-white/10 px-2 py-0.5 text-slate-200">
-            ←
-          </kbd>
-          <span>Back</span>
-          <kbd className="rounded bg-white/10 px-2 py-0.5 text-slate-200">
-            F
-          </kbd>
-          <span>Fullscreen</span>
-          <kbd className="rounded bg-white/10 px-2 py-0.5 text-slate-200">
-            M
-          </kbd>
-          <span>Mute</span>
-        </div>
+            <div className="hidden md:flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-1">
+              {[
+                { step: 0 as StageStep, label: "Intro" },
+                { step: 1 as StageStep, label: "Nominees" },
+                { step: 2 as StageStep, label: "Drumroll (D)", icon: Drum },
+                { step: 3 as StageStep, label: "Reveal (R)", icon: Trophy },
+              ].map((s) => (
+                <button
+                  key={s.step}
+                  type="button"
+                  onClick={() => setStageStep(s.step)}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition",
+                    stageStep === s.step
+                      ? "bg-gold-500/25 text-gold-200"
+                      : "text-slate-400 hover:text-white"
+                  )}
+                >
+                  {s.icon && <s.icon className="h-3 w-3" />}
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
-        <button
-          type="button"
-          onClick={goForward}
-          disabled={catIndex === items.length - 1 && stageStep === 3}
-          className="btn-gold inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs sm:text-sm"
-        >
-          <span>
-            {stageStep === 2
-              ? "Reveal Winner!"
-              : stageStep === 3
-                ? "Next Category"
-                : "Next Stage"}
-          </span>
-          <ArrowRight className="h-4 w-4" />
-        </button>
-      </footer>
+          <div className="hidden xl:flex items-center gap-2 text-[11px] text-slate-400">
+            <kbd className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">
+              Space / →
+            </kbd>
+            <span>Next</span>
+            <kbd className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">
+              H
+            </kbd>
+            <span>MC Cue</span>
+            <kbd className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">
+              C
+            </kbd>
+            <span>Clean</span>
+            <kbd className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">
+              F
+            </kbd>
+            <span>Fullscreen</span>
+            <kbd className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">
+              M
+            </kbd>
+            <span>Mute</span>
+          </div>
 
-      {/* Category Jump Drawer */}
+          <button
+            type="button"
+            onClick={goForward}
+            disabled={catIndex === items.length - 1 && stageStep === 3}
+            className="btn-gold inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs sm:text-sm"
+          >
+            <span>
+              {stageStep === 2
+                ? "Reveal Winner!"
+                : stageStep === 3
+                  ? "Next Category"
+                  : "Next Stage"}
+            </span>
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        </footer>
+      )}
+
+      {/* Category Jump & Tier Filter Drawer */}
       {drawerOpen && (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-sm">
           <div className="w-full max-w-md bg-[#0E0E17] border-l border-white/15 p-5 overflow-y-auto space-y-4">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <h3 className="font-display text-base font-bold text-white">
-                Jump to Award Category
-              </h3>
+              <div>
+                <h3 className="font-display text-base font-bold text-white">
+                  Jump to Award Category
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  {revealedIds.length}/{items.length} revealed in this session
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
@@ -582,32 +880,80 @@ export function LiveCeremonyClient() {
               </button>
             </div>
 
-            <div className="space-y-1.5">
-              {items.map((item, idx) => (
+            <div className="flex flex-wrap gap-1.5">
+              {(["ALL", "TIER_1", "TIER_2", "TIER_3"] as const).map((tf) => (
                 <button
-                  key={item.category.id}
+                  key={tf}
                   type="button"
-                  onClick={() => {
-                    setCatIndex(idx);
-                    setStageStep(0);
-                    setDrawerOpen(false);
-                  }}
+                  onClick={() => setTierFilter(tf)}
                   className={cn(
-                    "flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-xs transition",
-                    idx === catIndex
-                      ? "border-gold-400/60 bg-gold-500/15 text-gold-200 font-semibold"
-                      : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.08]"
+                    "rounded-lg border px-2.5 py-1 text-xs font-semibold transition",
+                    tierFilter === tf
+                      ? "border-gold-400/60 bg-gold-500/20 text-gold-200"
+                      : "border-white/10 bg-white/[0.03] text-slate-300"
                   )}
                 >
-                  <span className="truncate">
-                    #{String(item.category.sort_order).padStart(2, "0")}{" "}
-                    {item.category.name}
-                  </span>
-                  <span className="font-mono text-[10px] text-slate-400 shrink-0">
-                    {item.total_votes} votes
-                  </span>
+                  {tf === "ALL" ? "All" : TIER_META[tf].shortName}
                 </button>
               ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={copyAllRevealedRecap}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-gold-400/40 bg-gold-500/15 px-3.5 py-2.5 text-xs font-bold text-gold-200 hover:bg-gold-500/25 transition"
+            >
+              {copiedId === "all" ? (
+                <>
+                  <ClipboardCheck className="h-4 w-4 text-emerald-300" />
+                  Copied Full Recap to Clipboard!
+                </>
+              ) : (
+                <>
+                  <Copy className="h-4 w-4" />
+                  Copy Channel Recap ({revealedIds.length > 0 ? "Revealed" : "All Winners"})
+                </>
+              )}
+            </button>
+
+            <div className="space-y-1.5">
+              {filteredItems.map((item) => {
+                const actualIdx = items.findIndex(
+                  (i) => i.category.id === item.category.id
+                );
+                const isRevealed = revealedIds.includes(item.category.id);
+
+                return (
+                  <button
+                    key={item.category.id}
+                    type="button"
+                    onClick={() => {
+                      setCatIndex(actualIdx);
+                      setStageStep(0);
+                      setDrawerOpen(false);
+                    }}
+                    className={cn(
+                      "flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-xs transition",
+                      actualIdx === catIndex
+                        ? "border-gold-400/60 bg-gold-500/15 text-gold-200 font-semibold"
+                        : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.08]"
+                    )}
+                  >
+                    <span className="truncate flex items-center gap-2">
+                      {isRevealed && (
+                        <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                      )}
+                      <span className="truncate">
+                        #{String(item.category.sort_order).padStart(2, "0")}{" "}
+                        {item.category.name}
+                      </span>
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                      {item.total_votes} votes
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

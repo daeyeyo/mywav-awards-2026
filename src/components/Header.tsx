@@ -5,20 +5,21 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   Award,
-  Crown,
+  Compass,
   LogIn,
   LogOut,
   Menu,
+  Radio,
   ShieldCheck,
-  Sparkles,
-  Tv,
+  Trophy,
   Vote,
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PHASE_META } from "@/lib/constants";
 import { CountdownClock } from "@/components/CountdownClock";
-import { cn, resolveAvatarUrl } from "@/lib/utils";
+import { MemberAvatar } from "@/components/MemberAvatar";
+import { cn } from "@/lib/utils";
 import type { EventPhase, SessionContextData, SiteSettings } from "@/types/database";
 
 interface HeaderProps {
@@ -70,21 +71,20 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
   };
 
   const navItems = [
-    { href: "/", label: "Overview", icon: Sparkles },
+    { href: "/", label: "Overview", icon: Compass },
     { href: "/nominate", label: "Nominate", icon: Award },
     { href: "/vote", label: "Vote", icon: Vote },
+    { href: "/ceremony", label: "Ceremony", icon: Trophy },
     ...(session.isAdmin
       ? [
           { href: "/admin", label: "Admin", icon: ShieldCheck },
-          { href: "/live", label: "Live Stage", icon: Tv },
+          { href: "/live", label: "Live Stage", icon: Radio },
         ]
       : []),
   ];
 
-  const displayAvatar = resolveAvatarUrl(
-    session.member?.avatar_url ?? session.authProfile?.avatar_url,
-    session.discordId
-  );
+  const rawAvatar =
+    session.member?.avatar_url ?? session.authProfile?.avatar_url ?? null;
   const displayName =
     session.member?.display_name ??
     session.authProfile?.display_name ??
@@ -130,14 +130,18 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4">
         <Link href="/" className="flex items-center gap-3 group">
           <div className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-gold-400/40 bg-gradient-to-br from-gold-400/20 via-slate-200/10 to-transparent shadow-[0_0_20px_rgba(212,175,55,0.2)] group-hover:border-gold-300/70 transition">
-            <Crown className="h-5 w-5 text-gold-300" />
+            <img
+              src="/logos/mywav-icon.png"
+              alt="MYWAV Crest"
+              className="h-7 w-7 object-contain"
+            />
           </div>
           <div className="flex flex-col">
             <span className="font-display text-base font-extrabold tracking-tight cosmo-holo-text">
               MYWAV AWARDS 2026
             </span>
-            <span className="text-[10px] font-medium uppercase tracking-[0.24em] text-slate-400">
-              tripleS Malaysia Community
+            <span className="text-[10px] font-medium uppercase tracking-[0.22em] text-slate-400">
+              Malaysian WAV Community
             </span>
           </div>
         </Link>
@@ -170,10 +174,12 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
           {session.isAuthenticated ? (
             <div className="flex items-center gap-2.5">
               <div className="hidden sm:flex items-center gap-2.5 rounded-full border border-white/10 bg-white/[0.04] pl-1.5 pr-3 py-1">
-                <img
-                  src={displayAvatar}
+                <MemberAvatar
+                  src={rawAvatar}
+                  discordId={session.discordId}
                   alt={displayName}
-                  className="h-7 w-7 rounded-full object-cover border border-gold-400/40"
+                  size={256}
+                  className="h-7 w-7 rounded-full border border-gold-400/40"
                 />
                 <div className="flex flex-col leading-tight">
                   <span className="text-xs font-semibold text-white max-w-[120px] truncate">

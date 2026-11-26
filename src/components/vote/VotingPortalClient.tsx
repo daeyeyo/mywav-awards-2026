@@ -182,7 +182,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
     return (
       <div className="flex items-center justify-center py-28 text-slate-400 gap-2">
         <Loader2 className="h-5 w-5 animate-spin text-gold-300" />
-        <span>Loading COSMO voting stage...</span>
+        <span>Loading MYWAV voting ballot...</span>
       </div>
     );
   }
@@ -194,13 +194,13 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
           <Lock className="mx-auto h-10 w-10 text-gold-300" />
           <h1 className="font-display text-2xl font-extrabold text-white">
             {effectivePhase === "PHASE_5_CEREMONY"
-              ? "Voting Closed — Ceremony Live Soon!"
-              : "Official Voting Has Not Opened Yet"}
+              ? "Voting Closed — The Ceremony Awaits!"
+              : "Phase 2 Voting Has Not Opened Yet"}
           </h1>
           <p className="text-sm text-slate-300">
             {effectivePhase === "PHASE_5_CEREMONY"
-              ? "All ballots have been sealed! Join the MYWAV Discord stage for the live winner reveals."
-              : "Shortlisted Top 4–5 finalists per category will be unveiled when Phase 3 opens."}
+              ? "All ballots have been sealed! Join the Malaysian WAV Community Discord stage for the live winner reveals."
+              : "Admin-approved finalists per category will be unveiled as soon as Phase 2 Voting opens."}
           </p>
         </div>
       </div>
@@ -238,30 +238,37 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
 
       {/* Voting Header */}
       <div className="glass-card-gold rounded-3xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.22em] text-gold-300">
-            {isBlind ? (
-              <>
-                <EyeOff className="h-4 w-4 text-fuchsia-300" />
-                <span className="text-fuchsia-300">
-                  Phase 4 · Final 48h Blind Voting
-                </span>
-              </>
-            ) : (
-              <>
-                <Vote className="h-4 w-4" />
-                <span>Phase 3 · Official COSMO Voting</span>
-              </>
-            )}
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <img
+              src="/logos/mywav-horizontal.png"
+              alt="WAV Malaysia"
+              className="h-8 sm:h-9 w-auto object-contain opacity-95"
+            />
+            <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.22em] text-gold-300">
+              {isBlind ? (
+                <>
+                  <EyeOff className="h-4 w-4 text-fuchsia-300" />
+                  <span className="text-fuchsia-300">
+                    Phase 2 · Voting (Blind Finale)
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Vote className="h-4 w-4" />
+                  <span>Phase 2 · Official Voting</span>
+                </>
+              )}
+            </div>
           </div>
           <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-white">
             Cast Your Daily Ballot
           </h1>
           <p className="text-sm text-slate-300 max-w-2xl">
-            Vote once per day (resets at 00:00 MYT) across any subset of the 24
-            categories.{" "}
+            Vote once per day (resets at 00:00 MYT) across admin-approved
+            finalists in any subset of the 24 categories.{" "}
             {isBlind
-              ? "Live percentages are hidden during the final 48 hours!"
+              ? "Live percentages are hidden during the blind finale!"
               : "Skipping categories is allowed."}
           </p>
         </div>

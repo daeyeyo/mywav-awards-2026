@@ -8,13 +8,21 @@ import {
   CheckCircle2,
   Clock,
   Crown,
+  Medal,
+  Radio,
   Sparkles,
-  Tv,
+  Star,
+  Trophy,
   Users,
   Vote,
 } from "lucide-react";
-import { PHASE_META, TIER_META } from "@/lib/constants";
-import { PHASE_SEQUENCE, formatMytDateTime } from "@/lib/time";
+import {
+  PHASE_META,
+  THREE_PHASE_ROADMAP,
+  TIER_META,
+  getSimplePhaseStep,
+} from "@/lib/constants";
+import { formatMytDateTime } from "@/lib/time";
 import { CountdownClock } from "@/components/CountdownClock";
 import { cn } from "@/lib/utils";
 import type {
@@ -34,6 +42,18 @@ interface HomeClientProps {
 
 const TIERS: CategoryTier[] = ["TIER_1", "TIER_2", "TIER_3"];
 
+const TIER_ICONS: Record<CategoryTier, typeof Star> = {
+  TIER_1: Star,
+  TIER_2: Medal,
+  TIER_3: Crown,
+};
+
+const PHASE_STEP_ICONS = {
+  1: Award,
+  2: Vote,
+  3: Trophy,
+} as const;
+
 export function HomeClient({
   settings,
   effectivePhase,
@@ -41,7 +61,7 @@ export function HomeClient({
   session,
 }: HomeClientProps) {
   const phaseMeta = PHASE_META[effectivePhase];
-  const currentIdx = PHASE_SEQUENCE.indexOf(effectivePhase);
+  const currentSimpleStep = getSimplePhaseStep(effectivePhase);
 
   const primaryCta = (() => {
     switch (effectivePhase) {
@@ -55,7 +75,7 @@ export function HomeClient({
         return {
           href: session.isAdmin ? "/admin" : "/nominate",
           label: session.isAdmin
-            ? "Open Moderation Workbench"
+            ? "Review & Approve Shortlist"
             : "View Nomination Status",
           icon: Clock,
         };
@@ -68,11 +88,11 @@ export function HomeClient({
         };
       case "PHASE_5_CEREMONY":
         return {
-          href: session.isAdmin ? "/live" : "/vote",
+          href: session.isAdmin ? "/live" : "/ceremony",
           label: session.isAdmin
             ? "Launch Live Presenter Stage"
-            : "Ceremony Live Soon",
-          icon: Tv,
+            : "Enter The Ceremony Hub",
+          icon: session.isAdmin ? Radio : Trophy,
         };
     }
   })();
@@ -81,7 +101,7 @@ export function HomeClient({
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:py-14 space-y-16">
-      {/* Phase 5 Ceremony Live Soon Banner */}
+      {/* Phase 3 Ceremony Live Soon Banner */}
       {effectivePhase === "PHASE_5_CEREMONY" && (
         <motion.div
           initial={{ opacity: 0, y: -12 }}
@@ -91,29 +111,38 @@ export function HomeClient({
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
               <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-gold-400/50 bg-gold-500/20 animate-pulse-glow">
-                <Tv className="h-6 w-6 text-gold-300" />
+                <Trophy className="h-6 w-6 text-gold-300" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
                   <span className="inline-block h-2 w-2 rounded-full bg-gold-300 animate-ping" />
                   <span className="text-xs font-bold uppercase tracking-[0.22em] text-gold-300">
-                    Voting Closed · Grand Finale
+                    Phase 3 · The Ceremony
                   </span>
                 </div>
                 <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white">
-                  Ceremony Live Soon on MYWAV Discord Stage!
+                  Ceremony Live Soon on Malaysian WAV Discord Stage!
                 </h2>
               </div>
             </div>
-            {session.isAdmin && (
+            <div className="flex flex-wrap items-center gap-2.5">
               <Link
-                href="/live"
-                className="btn-gold inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm"
+                href="/ceremony"
+                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition"
               >
-                <Tv className="h-4 w-4" />
-                Open /live Presenter Stage
+                <Trophy className="h-4 w-4 text-gold-300" />
+                View Ceremony Hub
               </Link>
-            )}
+              {session.isAdmin && (
+                <Link
+                  href="/live"
+                  className="btn-gold inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs sm:text-sm"
+                >
+                  <Radio className="h-4 w-4" />
+                  Open /live Presenter Stage
+                </Link>
+              )}
+            </div>
           </div>
         </motion.div>
       )}
@@ -125,9 +154,15 @@ export function HomeClient({
 
         <div className="relative z-10 grid gap-10 lg:grid-cols-[1.25fr_0.75fr] lg:items-center">
           <div className="space-y-6">
+            <img
+              src="/logos/mywav-horizontal.png"
+              alt="WAV Malaysia"
+              className="h-14 sm:h-16 w-auto object-contain"
+            />
+
             <div className="inline-flex items-center gap-2 rounded-full border border-gold-400/35 bg-gold-500/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-gold-300">
               <Sparkles className="h-3.5 w-3.5" />
-              Malaysian tripleS WAV Community Honors
+              Malaysian WAV Community Honors
             </div>
 
             <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.08]">
@@ -137,7 +172,8 @@ export function HomeClient({
 
             <p className="max-w-2xl text-base sm:text-lg text-slate-300 leading-relaxed">
               From unforgettable VC chaos and Objekt whales to our Grand Daesang
-              champions — nominate, shortlist, and vote daily across{" "}
+              champions — nominate, vote daily on admin-approved finalists, and
+              celebrate across{" "}
               <span className="text-gold-300 font-semibold">
                 24 community-curated categories
               </span>{" "}
@@ -168,13 +204,17 @@ export function HomeClient({
             <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <div>
                 <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
-                  Active Stage
+                  Active Phase ({currentSimpleStep} of 3)
                 </span>
                 <h3 className="mt-0.5 font-display text-lg font-bold text-white">
                   {phaseMeta.label}
                 </h3>
               </div>
-              <Crown className="h-7 w-7 text-gold-300 shrink-0" />
+              <img
+                src="/logos/mywav-icon.png"
+                alt="MYWAV Crest"
+                className="h-9 w-9 object-contain shrink-0"
+              />
             </div>
 
             <p className="text-xs text-slate-300 leading-relaxed">
@@ -206,59 +246,79 @@ export function HomeClient({
         </div>
       </section>
 
-      {/* 5-Phase Event Roadmap */}
+      {/* 3-Phase Event Roadmap */}
       <section className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
             <span className="text-xs font-bold uppercase tracking-[0.22em] text-gold-300">
-              Event State Machine
+              3-Phase Event Flow
             </span>
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-white mt-1">
-              Road to D-Day Ceremony
+              Road to Ceremony Night
             </h2>
           </div>
           <p className="text-xs text-slate-400">
-            All transitions & daily 00:00 ballot resets operate in UTC+8
+            All transitions &amp; daily 00:00 ballot resets operate in UTC+8
           </p>
         </div>
 
-        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
-          {PHASE_SEQUENCE.map((phase, idx) => {
-            const meta = PHASE_META[phase];
-            const isCurrent = phase === effectivePhase;
-            const isCompleted = idx < currentIdx;
+        <div className="grid gap-4 md:grid-cols-3">
+          {THREE_PHASE_ROADMAP.map((item) => {
+            const StepIcon = PHASE_STEP_ICONS[item.step];
+            const isCurrent = item.step === currentSimpleStep;
+            const isCompleted = item.step < currentSimpleStep;
 
             return (
-              <div
-                key={phase}
+              <Link
+                key={item.step}
+                href={item.href}
                 className={cn(
-                  "rounded-2xl border p-4 transition relative overflow-hidden",
+                  "rounded-2xl border p-6 transition relative overflow-hidden group",
                   isCurrent
                     ? "glass-card-gold border-gold-400/50"
                     : isCompleted
-                      ? "glass-card border-emerald-400/25 opacity-85"
-                      : "glass-card border-white/10 opacity-75"
+                      ? "glass-card border-emerald-400/30 opacity-90 hover:opacity-100"
+                      : "glass-card border-white/10 opacity-80 hover:opacity-100 hover:border-white/20"
                 )}
               >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="font-mono text-xs font-bold text-gold-300">
-                    PHASE {meta.code}
-                  </span>
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className={cn(
+                        "flex h-9 w-9 items-center justify-center rounded-xl border",
+                        isCurrent
+                          ? "border-gold-400/50 bg-gold-500/20 text-gold-300"
+                          : isCompleted
+                            ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
+                            : "border-white/10 bg-white/[0.04] text-slate-300"
+                      )}
+                    >
+                      <StepIcon className="h-4 w-4" />
+                    </div>
+                    <span className="font-mono text-xs font-bold tracking-wider text-gold-300">
+                      {item.code}
+                    </span>
+                  </div>
+
                   {isCurrent ? (
-                    <span className="rounded-full bg-gold-500/20 px-2 py-0.5 text-[10px] font-bold text-gold-300">
-                      LIVE
+                    <span className="rounded-full bg-gold-500/20 border border-gold-400/40 px-2.5 py-0.5 text-[10px] font-bold text-gold-300">
+                      ACTIVE
                     </span>
                   ) : isCompleted ? (
                     <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                   ) : null}
                 </div>
-                <h3 className="font-display text-sm font-bold text-white">
-                  {meta.shortLabel}
+
+                <h3 className="font-display text-lg font-bold text-white group-hover:text-gold-200 transition">
+                  {item.title}
                 </h3>
-                <p className="mt-1.5 text-xs text-slate-400 leading-relaxed">
-                  {meta.description}
+                <div className="text-[11px] font-semibold text-gold-300/80 mt-0.5">
+                  {item.subtitle}
+                </div>
+                <p className="mt-2 text-xs text-slate-400 leading-relaxed">
+                  {item.description}
                 </p>
-              </div>
+              </Link>
             );
           })}
         </div>
@@ -283,6 +343,7 @@ export function HomeClient({
         <div className="space-y-10">
           {TIERS.map((tier) => {
             const meta = TIER_META[tier];
+            const TierIcon = TIER_ICONS[tier];
             const tierCats = categories.filter((c) => c.tier === tier);
 
             return (
@@ -291,10 +352,11 @@ export function HomeClient({
                   <div className="flex items-center gap-3">
                     <span
                       className={cn(
-                        "rounded-full border px-3 py-1 text-[11px] font-bold tracking-[0.18em]",
+                        "inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-[11px] font-bold tracking-[0.18em]",
                         meta.badgeClass
                       )}
                     >
+                      <TierIcon className="h-3.5 w-3.5" />
                       {meta.label}
                     </span>
                     <span className="text-xs text-slate-400">

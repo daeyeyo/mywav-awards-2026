@@ -44,7 +44,7 @@ export function AuthGateCard({
         <h2 className="font-display text-2xl font-bold text-white">{title}</h2>
         <p className="mt-2 text-sm text-slate-300 leading-relaxed">
           Sign in with your Discord account so we can verify your membership in
-          the Malaysian tripleS (MYWAV) Discord server and prevent outsider or alt
+          the Malaysian WAV Community Discord server and prevent outsider or alt
           ballots.
         </p>
         <button

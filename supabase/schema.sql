@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS public.official_nominees (
   campaign_quote text NULL,
   nomination_count integer NOT NULL DEFAULT 0,
   sort_order integer NOT NULL DEFAULT 0,
+  is_approved boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -346,13 +347,14 @@ CREATE POLICY "nominations_delete_own_phase1"
     AND public.effective_event_phase() = 'PHASE_1_NOMINATION'
   );
 
--- official_nominees: public read ONLY once Voting/Blind/Ceremony starts
+-- official_nominees: public read ONLY once Voting/Blind/Ceremony starts AND nominee is admin-approved
 DROP POLICY IF EXISTS "official_nominees_public_read_live_phases" ON public.official_nominees;
 CREATE POLICY "official_nominees_public_read_live_phases"
   ON public.official_nominees FOR SELECT
   TO anon, authenticated
   USING (
-    public.effective_event_phase() IN ('PHASE_3_VOTING', 'PHASE_4_BLIND', 'PHASE_5_CEREMONY')
+    is_approved = true
+    AND public.effective_event_phase() IN ('PHASE_3_VOTING', 'PHASE_4_BLIND', 'PHASE_5_CEREMONY')
   );
 
 -- votes: verified members can read ONLY their own votes & insert ONLY on today (UTC+8) during Phase 3/4

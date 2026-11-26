@@ -51,6 +51,9 @@ export async function PATCH(
   if (body.sort_order !== undefined && Number.isFinite(Number(body.sort_order))) {
     updates.sort_order = Number(body.sort_order);
   }
+  if (typeof body.is_approved === "boolean") {
+    updates.is_approved = body.is_approved;
+  }
 
   const admin = createAdminSupabaseClient();
   const { data, error } = await admin

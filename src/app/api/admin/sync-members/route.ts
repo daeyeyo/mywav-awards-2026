@@ -34,7 +34,7 @@ function buildDiscordAvatarUrl(
 ): string {
   if (avatarHash) {
     const ext = avatarHash.startsWith("a_") ? "gif" : "png";
-    return `https://cdn.discordapp.com/avatars/${userId}/${avatarHash}.${ext}?size=256`;
+    return `https://cdn.discordapp.com/avatars/${userId}/${avatarHash}.${ext}?size=512`;
   }
   return getDiscordDefaultAvatar(userId);
 }

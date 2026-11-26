@@ -73,6 +73,7 @@ export interface OfficialNominee {
   campaign_quote: string | null;
   nomination_count: number;
   sort_order: number;
+  is_approved?: boolean;
   created_at: string;
   updated_at: string;
   vote_percentage?: number;

@@ -1,20 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Check,
+  CheckCircle2,
+  Clock,
   Download,
   GitMerge,
   Loader2,
   Plus,
+  Radio,
   RefreshCw,
+  Rocket,
   Save,
   Settings,
   ShieldCheck,
   Sparkles,
   Trash2,
-  Tv,
   Upload,
   Users,
 } from "lucide-react";
@@ -24,7 +27,8 @@ import {
   fromMytDatetimeLocalValue,
   toMytDatetimeLocalValue,
 } from "@/lib/time";
-import { cn, resolveAvatarUrl } from "@/lib/utils";
+import { MemberAvatar } from "@/components/MemberAvatar";
+import { cn } from "@/lib/utils";
 import type {
   Category,
   EventPhase,
@@ -101,7 +105,7 @@ export function AdminDashboardClient({
   const [mergeQuote, setMergeQuote] = useState("");
   const [merging, setMerging] = useState(false);
 
-  // Polish state
+  // Polish & Approval state
   const [polishDrafts, setPolishDrafts] = useState<
     Record<
       string,
@@ -115,6 +119,8 @@ export function AdminDashboardClient({
     >
   >({});
   const [savingNomineeId, setSavingNomineeId] = useState<string | null>(null);
+  const [approvingCatId, setApprovingCatId] = useState<number | null>(null);
+  const [openingVoting, setOpeningVoting] = useState(false);
   const [manualCatId, setManualCatId] = useState<number>(9);
   const [manualTitle, setManualTitle] = useState("");
   const [manualSubtitle, setManualSubtitle] = useState("");
@@ -175,6 +181,44 @@ export function AdminDashboardClient({
     setBannerMsg({ type, text });
   };
 
+  const approvalSummary = useMemo(() => {
+    const approved = officialNominees.filter(
+      (n) => n.is_approved === true
+    ).length;
+    const pending = officialNominees.filter(
+      (n) => n.is_approved === false
+    ).length;
+    const unmigrated = officialNominees.some(
+      (n) => typeof n.is_approved === "undefined"
+    );
+    const categoriesReady = new Set(
+      officialNominees
+        .filter((n) => n.is_approved !== false)
+        .map((n) => n.category_id)
+    ).size;
+
+    return { approved, pending, unmigrated, categoriesReady };
+  }, [officialNominees]);
+
+  const officialByCatAndKey = useMemo(() => {
+    const map = new Map<string, OfficialNominee>();
+    for (const off of officialNominees) {
+      if (off.target_discord_id) {
+        map.set(`${off.category_id}:${off.target_discord_id}`, off);
+      }
+      if (off.duo_pair_key) {
+        map.set(`${off.category_id}:${off.duo_pair_key}`, off);
+      }
+      if (off.nominee_type === "CUSTOM") {
+        map.set(
+          `${off.category_id}:custom:${off.display_name.toLowerCase()}`,
+          off
+        );
+      }
+    }
+    return map;
+  }, [officialNominees]);
+
   const handleSaveSettings = async () => {
     setSavingSettings(true);
     try {
@@ -215,7 +259,7 @@ export function AdminDashboardClient({
       } else {
         notify(
           "ok",
-          `Synced ${json.synced_count} MYWAV Discord members into server_members.`
+          `Synced ${json.synced_count} Malaysian WAV Discord members into server_members.`
         );
         await loadModeration();
       }
@@ -295,7 +339,10 @@ export function AdminDashboardClient({
       if (!res.ok) {
         notify("err", json.error || "Promotion failed.");
       } else {
-        notify("ok", `Promoted top ${json.promoted_count} candidates.`);
+        notify(
+          "ok",
+          `Promoted top ${json.promoted_count} candidates as Pending Approval. Review & approve them in Tab 3 before opening Voting.`
+        );
         await loadModeration();
       }
     } finally {
@@ -317,7 +364,7 @@ export function AdminDashboardClient({
       } else {
         notify(
           "ok",
-          `Auto-promoted ${json.promoted_count} finalists across ${json.categories_processed} Member & Duo categories!`
+          `Promoted ${json.promoted_count} finalists across ${json.categories_processed} Member & Duo categories as Pending Approval.`
         );
         await loadModeration();
       }
@@ -351,7 +398,7 @@ export function AdminDashboardClient({
       } else {
         notify(
           "ok",
-          `Merged ${json.merged_rows} nominations into "${mergeTitle.trim()}" (${json.total_count} total) and promoted to Official Nominees!`
+          `Merged ${json.merged_rows} nominations into "${mergeTitle.trim()}" (${json.total_count} total) — queued for Admin Approval in Tab 3!`
         );
         setSelectedRawKeys([]);
         setMergeTitle("");
@@ -361,6 +408,99 @@ export function AdminDashboardClient({
       }
     } finally {
       setMerging(false);
+    }
+  };
+
+  const handleToggleNomineeApproval = async (
+    nomineeId: string,
+    nextApproved: boolean
+  ) => {
+    setSavingNomineeId(nomineeId);
+    try {
+      const res = await fetch("/api/admin/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "toggle_nominee",
+          nominee_id: nomineeId,
+          is_approved: nextApproved,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify("err", json.error || "Failed to update approval status.");
+      } else {
+        notify(
+          "ok",
+          nextApproved
+            ? "Finalist approved for Phase 2 Voting!"
+            : "Finalist moved back to Pending Approval."
+        );
+        await loadModeration();
+      }
+    } finally {
+      setSavingNomineeId(null);
+    }
+  };
+
+  const handleApproveCategory = async (
+    categoryId: number,
+    isApproved: boolean
+  ) => {
+    setApprovingCatId(categoryId);
+    try {
+      const res = await fetch("/api/admin/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "approve_category",
+          category_id: categoryId,
+          is_approved: isApproved,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify("err", json.error || "Category approval failed.");
+      } else {
+        notify(
+          "ok",
+          isApproved
+            ? `Approved ${json.updated_count} finalists in category!`
+            : `Marked ${json.updated_count} finalists as pending.`
+        );
+        await loadModeration();
+      }
+    } finally {
+      setApprovingCatId(null);
+    }
+  };
+
+  const handleApproveAndOpenVoting = async (approvePending: boolean) => {
+    setOpeningVoting(true);
+    try {
+      const res = await fetch("/api/admin/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "approve_all_and_open_voting",
+          approve_pending: approvePending,
+          phase_end_at: fromMytDatetimeLocalValue(phaseEndInput),
+          show_live_percentages: settings.show_live_percentages,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify("err", json.error || "Could not open Phase 2 Voting.");
+      } else {
+        setSettings(json.settings);
+        notify(
+          "ok",
+          `Phase 2 · Voting is now LIVE with ${json.approved_count} admin-approved finalists!`
+        );
+        await loadModeration();
+      }
+    } finally {
+      setOpeningVoting(false);
     }
   };
 
@@ -416,13 +556,17 @@ export function AdminDashboardClient({
           subtitle: manualSubtitle.trim() || null,
           avatar_url: manualAvatar.trim() || null,
           campaign_quote: manualQuote.trim() || null,
+          is_approved: false,
         }),
       });
       const json = await res.json();
       if (!res.ok) {
         notify("err", json.error || "Failed to add nominee.");
       } else {
-        notify("ok", `Added "${manualTitle.trim()}" to official nominees.`);
+        notify(
+          "ok",
+          `Added "${manualTitle.trim()}" as Pending Approval.`
+        );
         setManualTitle("");
         setManualSubtitle("");
         setManualAvatar("");
@@ -450,7 +594,7 @@ export function AdminDashboardClient({
             MYWAV Awards 2026 · Control Center
           </div>
           <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-white mt-1">
-            Admin Moderation & Stage Control
+            Admin Moderation &amp; Approval Gate
           </h1>
         </div>
         <div className="flex items-center gap-2.5">
@@ -458,7 +602,7 @@ export function AdminDashboardClient({
             href="/live"
             className="inline-flex items-center gap-2 rounded-xl border border-gold-400/40 bg-gold-500/15 px-4 py-2.5 text-xs font-bold text-gold-300 hover:bg-gold-500/25 transition"
           >
-            <Tv className="h-4 w-4" />
+            <Radio className="h-4 w-4" />
             Open /live Presenter Stage
           </Link>
           <button
@@ -497,7 +641,10 @@ export function AdminDashboardClient({
         {[
           { label: "Verified MYWAV Members", val: stats.total_members },
           { label: "Phase 1 Nominations", val: stats.total_nominations },
-          { label: "Official Finalists", val: stats.total_official_nominees },
+          {
+            label: "Approved / Total Finalists",
+            val: `${approvalSummary.approved} / ${stats.total_official_nominees}`,
+          },
           { label: "Total Cast Votes", val: stats.total_votes },
         ].map((kpi) => (
           <div key={kpi.label} className="glass-card rounded-2xl p-5">
@@ -509,13 +656,70 @@ export function AdminDashboardClient({
         ))}
       </div>
 
+      {/* Explicit Admin Approval Gate Before Voting */}
+      <div className="glass-card-gold rounded-3xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="space-y-1.5">
+          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-gold-300">
+            <Rocket className="h-4 w-4" />
+            Phase 2 Voting Approval Gate
+          </div>
+          <h2 className="font-display text-xl font-bold text-white">
+            Approve Shortlisted Finalists &amp; Open Phase 2 Voting
+          </h2>
+          <p className="text-xs text-slate-300 max-w-2xl">
+            Candidates promoted from Member/Duo tallies or merged Custom entries
+            start as <strong>Pending Approval</strong>. Only approved finalists
+            appear on the public voting ballot.{" "}
+            <span className="text-gold-300 font-semibold">
+              {approvalSummary.categoriesReady}/24 categories
+            </span>{" "}
+            ready ·{" "}
+            <span className="text-emerald-300 font-semibold">
+              {approvalSummary.approved} approved
+            </span>{" "}
+            ·{" "}
+            <span className="text-amber-300 font-semibold">
+              {approvalSummary.pending} pending review
+            </span>
+            .
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          {approvalSummary.approved > 0 && (
+            <button
+              type="button"
+              disabled={openingVoting}
+              onClick={() => handleApproveAndOpenVoting(false)}
+              className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/10 disabled:opacity-50 transition"
+            >
+              <CheckCircle2 className="h-4 w-4 text-emerald-300" />
+              Open Voting (Approved Only)
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={openingVoting || officialNominees.length === 0}
+            onClick={() => handleApproveAndOpenVoting(true)}
+            className="btn-gold inline-flex items-center gap-2 rounded-xl px-5 py-3 text-xs sm:text-sm"
+          >
+            {openingVoting ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Rocket className="h-4 w-4" />
+            )}
+            Approve All Pending &amp; Open Voting
+          </button>
+        </div>
+      </div>
+
       {/* Global Event Controls & Discord Member Sync */}
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Global State Machine */}
         <div className="glass-card rounded-2xl p-6 space-y-4">
           <div className="flex items-center gap-2 text-sm font-bold text-white">
             <Settings className="h-4 w-4 text-gold-300" />
-            Event Phase & Schedule (MYT / UTC+8)
+            Event Phase &amp; Schedule (MYT / UTC+8)
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -598,7 +802,7 @@ export function AdminDashboardClient({
                 }
                 className="rounded border-white/20 bg-black/40 accent-[#D4AF37]"
               />
-              Show live % bars in Phase 3 (always hidden in Phase 4)
+              Show live % bars in Phase 2 Voting (hidden in Blind Finale)
             </label>
           </div>
 
@@ -621,13 +825,13 @@ export function AdminDashboardClient({
         <div className="glass-card rounded-2xl p-6 space-y-4">
           <div className="flex items-center gap-2 text-sm font-bold text-white">
             <Users className="h-4 w-4 text-gold-300" />
-            MYWAV Server Member Verification Sync
+            Malaysian WAV Server Member Sync
           </div>
           <p className="text-xs text-slate-300 leading-relaxed">
             Sync all members from the MYWAV Discord guild into{" "}
             <code className="text-gold-300">server_members</code> via Discord
-            Bot API, or upload a JSON member export if your bot token is not
-            configured yet.
+            Bot API (high-resolution 512px avatars), or upload a JSON member
+            export if your bot token is not configured yet.
           </p>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -672,7 +876,7 @@ export function AdminDashboardClient({
         </div>
       </div>
 
-      {/* Phase 2 Workbench Tabs */}
+      {/* Phase 1 -> Phase 2 Workbench Tabs */}
       <div className="space-y-5">
         <div className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-3">
           {[
@@ -688,7 +892,7 @@ export function AdminDashboardClient({
             },
             {
               key: "POLISH" as const,
-              label: "Tab 3 · Nominee Polish & Quotes",
+              label: `Tab 3 · Finalist Approval & Polish (${approvalSummary.pending} Pending)`,
               icon: Sparkles,
             },
           ].map((t) => {
@@ -723,11 +927,12 @@ export function AdminDashboardClient({
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-gold-400/35 bg-gold-500/10 p-4">
               <div>
                 <h2 className="font-display text-base font-bold text-white">
-                  Auto-Tally Rankings (Member & Normalized Duo Pairs)
+                  Auto-Tally Rankings (Member &amp; Normalized Duo Pairs)
                 </h2>
                 <p className="text-xs text-slate-300">
-                  Promotes Top 5 highest-nominated candidates per category into{" "}
-                  <code className="text-gold-300">official_nominees</code>.
+                  Promotes Top 5 candidates as <strong>Pending Approval</strong>{" "}
+                  so admins can review &amp; sign off in Tab 3 before opening
+                  Phase 2 Voting.
                 </p>
               </div>
               <button
@@ -741,7 +946,7 @@ export function AdminDashboardClient({
                 ) : (
                   <Sparkles className="h-3.5 w-3.5" />
                 )}
-                Auto-Promote Top 5 Across All Member Categories
+                Auto-Promote Top 5 (Pending Review)
               </button>
             </div>
 
@@ -780,45 +985,70 @@ export function AdminDashboardClient({
                       </p>
                     ) : (
                       <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                        {list.slice(0, 8).map((item, idx) => (
-                          <div
-                            key={item.key}
-                            className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/30 px-3 py-2"
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <span className="font-mono text-xs font-bold text-slate-400 w-5">
-                                {idx + 1}.
-                              </span>
-                              <img
-                                src={resolveAvatarUrl(
-                                  item.avatar_url,
-                                  item.target_discord_id ?? item.duo_member_1_id
-                                )}
-                                alt={item.display_name}
-                                className="h-7 w-7 rounded-full object-cover border border-white/15 shrink-0"
-                              />
-                              <div className="min-w-0">
-                                <div className="text-xs font-semibold text-white truncate">
-                                  {item.display_name}
-                                </div>
-                                <div className="text-[10px] text-slate-400 truncate">
-                                  {item.subtitle}
+                        {list.slice(0, 8).map((item, idx) => {
+                          const promoted = officialByCatAndKey.get(
+                            `${cat.id}:${item.key}`
+                          );
+                          const isApproved = promoted?.is_approved === true;
+
+                          return (
+                            <div
+                              key={item.key}
+                              className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/30 px-3 py-2"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="font-mono text-xs font-bold text-slate-400 w-5">
+                                  {idx + 1}.
+                                </span>
+                                <MemberAvatar
+                                  src={item.avatar_url}
+                                  discordId={
+                                    item.target_discord_id ??
+                                    item.duo_member_1_id
+                                  }
+                                  alt={item.display_name}
+                                  size={256}
+                                  className="h-7 w-7 rounded-full border border-white/15 shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <div className="text-xs font-semibold text-white truncate">
+                                    {item.display_name}
+                                  </div>
+                                  <div className="text-[10px] text-slate-400 truncate">
+                                    {item.subtitle}
+                                  </div>
                                 </div>
                               </div>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              {item.already_promoted && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                                  <Check className="h-2.5 w-2.5" />
-                                  Finalist
+                              <div className="flex items-center gap-2 shrink-0">
+                                {promoted && (
+                                  <span
+                                    className={cn(
+                                      "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold",
+                                      isApproved
+                                        ? "bg-emerald-500/15 border-emerald-400/35 text-emerald-300"
+                                        : "bg-amber-500/15 border-amber-400/35 text-amber-300"
+                                    )}
+                                  >
+                                    {isApproved ? (
+                                      <>
+                                        <Check className="h-2.5 w-2.5" />
+                                        Approved
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Clock className="h-2.5 w-2.5" />
+                                        Pending
+                                      </>
+                                    )}
+                                  </span>
+                                )}
+                                <span className="rounded-lg bg-white/10 px-2 py-1 font-mono text-xs font-bold text-gold-300">
+                                  {item.count}
                                 </span>
-                              )}
-                              <span className="rounded-lg bg-white/10 px-2 py-1 font-mono text-xs font-bold text-gold-300">
-                                {item.count}
-                              </span>
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -914,11 +1144,11 @@ export function AdminDashboardClient({
               )}
             </div>
 
-            {/* Right Merge & Promote Panel */}
+            {/* Right Merge & Queue Panel */}
             <div className="glass-card-gold rounded-2xl p-5 space-y-4 h-fit">
               <div className="flex items-center gap-2 font-display text-base font-bold text-white">
                 <GitMerge className="h-4 w-4 text-gold-300" />
-                Merge & Normalize
+                Merge &amp; Queue for Approval
               </div>
               <p className="text-xs text-slate-300">
                 Selected raw entries:{" "}
@@ -978,18 +1208,18 @@ export function AdminDashboardClient({
                 ) : (
                   <GitMerge className="h-4 w-4" />
                 )}
-                Merge & Promote to Official Nominees
+                Merge &amp; Queue for Admin Approval
               </button>
             </div>
           </div>
         ) : (
-          /* TAB 3: NOMINEE POLISH */
+          /* TAB 3: FINALIST APPROVAL & POLISH */
           <div className="space-y-6">
             {/* Manual Add Box */}
             <div className="glass-card rounded-2xl p-5 space-y-4">
               <div className="flex items-center gap-2 text-sm font-bold text-white">
                 <Plus className="h-4 w-4 text-gold-300" />
-                Add Official Nominee Manually
+                Add Official Nominee Manually (Starts Pending Approval)
               </div>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                 <select
@@ -1044,26 +1274,65 @@ export function AdminDashboardClient({
               </div>
             </div>
 
-            {/* Existing Official Nominees grouped by category */}
+            {/* Existing Official Nominees grouped by category with per-category & per-nominee approval */}
             <div className="space-y-4">
               {categories.map((cat) => {
                 const catNoms = officialNominees.filter(
                   (n) => n.category_id === cat.id
                 );
                 if (catNoms.length === 0) return null;
+                const catApprovedCount = catNoms.filter(
+                  (n) => n.is_approved !== false
+                ).length;
+                const allCatApproved = catApprovedCount === catNoms.length;
 
                 return (
-                  <div key={cat.id} className="glass-card rounded-2xl p-5 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-display text-base font-bold text-white">
-                        <span className="font-mono text-gold-300 mr-2">
-                          #{cat.sort_order}
+                  <div
+                    key={cat.id}
+                    className="glass-card rounded-2xl p-5 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <h3 className="font-display text-base font-bold text-white">
+                          <span className="font-mono text-gold-300 mr-2">
+                            #{cat.sort_order}
+                          </span>
+                          {cat.name}
+                        </h3>
+                        <span
+                          className={cn(
+                            "rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
+                            allCatApproved
+                              ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
+                              : "border-amber-400/40 bg-amber-500/15 text-amber-300"
+                          )}
+                        >
+                          {catApprovedCount}/{catNoms.length} Approved
                         </span>
-                        {cat.name}
-                      </h3>
-                      <span className="text-xs text-slate-400">
-                        {catNoms.length} finalists
-                      </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={approvingCatId === cat.id}
+                        onClick={() =>
+                          handleApproveCategory(cat.id, !allCatApproved)
+                        }
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition",
+                          allCatApproved
+                            ? "border-white/15 bg-white/[0.04] text-slate-300 hover:bg-white/10"
+                            : "border-emerald-400/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                        )}
+                      >
+                        {approvingCatId === cat.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        )}
+                        {allCatApproved
+                          ? "Unapprove Category"
+                          : "Approve Category"}
+                      </button>
                     </div>
 
                     <div className="space-y-2.5">
@@ -1076,19 +1345,26 @@ export function AdminDashboardClient({
                           sort_order: nom.sort_order,
                         };
                         const busy = savingNomineeId === nom.id;
+                        const isApproved = nom.is_approved !== false;
 
                         return (
                           <div
                             key={nom.id}
-                            className="grid gap-2.5 rounded-xl border border-white/10 bg-black/35 p-3 lg:grid-cols-[auto_1fr_1fr_1.2fr_1.4fr_auto] lg:items-center"
+                            className={cn(
+                              "grid gap-2.5 rounded-xl border p-3 lg:grid-cols-[auto_1fr_1fr_1.1fr_1.3fr_auto] lg:items-center",
+                              isApproved
+                                ? "border-emerald-400/25 bg-black/35"
+                                : "border-amber-400/35 bg-amber-500/[0.05]"
+                            )}
                           >
-                            <img
-                              src={resolveAvatarUrl(
-                                d.avatar_url,
+                            <MemberAvatar
+                              src={d.avatar_url}
+                              discordId={
                                 nom.target_discord_id ?? nom.duo_member_1_id
-                              )}
+                              }
                               alt={d.display_name}
-                              className="h-9 w-9 rounded-full object-cover border border-gold-400/40"
+                              size={256}
+                              className="h-10 w-10 rounded-full border border-gold-400/40"
                             />
                             <input
                               type="text"
@@ -1152,9 +1428,42 @@ export function AdminDashboardClient({
                               <button
                                 type="button"
                                 disabled={busy}
+                                onClick={() =>
+                                  handleToggleNomineeApproval(
+                                    nom.id,
+                                    !isApproved
+                                  )
+                                }
+                                className={cn(
+                                  "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition",
+                                  isApproved
+                                    ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                                    : "border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-emerald-500/20 hover:text-emerald-200 hover:border-emerald-400/40"
+                                )}
+                                title={
+                                  isApproved
+                                    ? "Approved — click to set Pending"
+                                    : "Pending — click to Approve"
+                                }
+                              >
+                                {isApproved ? (
+                                  <>
+                                    <Check className="h-3 w-3" />
+                                    Approved
+                                  </>
+                                ) : (
+                                  <>
+                                    <Clock className="h-3 w-3" />
+                                    Approve
+                                  </>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
                                 onClick={() => handleSaveNomineePolish(nom.id)}
                                 className="rounded-lg border border-gold-400/40 bg-gold-500/15 p-2 text-gold-300 hover:bg-gold-500/30 transition"
-                                title="Save"
+                                title="Save Details"
                               >
                                 <Save className="h-3.5 w-3.5" />
                               </button>

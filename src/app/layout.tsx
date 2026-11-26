@@ -12,9 +12,14 @@ import { getEffectivePhase } from "@/lib/time";
 import type { SiteSettings } from "@/types/database";
 
 export const metadata: Metadata = {
-  title: "MYWAV Awards 2026 | Malaysian tripleS Community Music Awards",
+  title: "MYWAV Awards 2026 | Malaysian WAV Community Music Awards",
   description:
-    "Celebrate Malaysia's tripleS WAV Discord community across 24 special, Bonsang, and Daesang award categories.",
+    "Celebrate the Malaysian WAV Community across 24 Special, Bonsang, and Daesang award categories.",
+  icons: {
+    icon: "/logos/mywav-icon.png",
+    shortcut: "/logos/mywav-icon.png",
+    apple: "/logos/mywav-icon.png",
+  },
 };
 
 export const dynamic = "force-dynamic";

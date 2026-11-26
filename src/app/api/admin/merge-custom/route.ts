@@ -46,7 +46,6 @@ export async function POST(request: NextRequest) {
   const admin = createAdminSupabaseClient();
   const newNormalized = normalizeCustomValue(officialTitle);
 
-  // Update matching nominations so they collapse under the unified official title
   const { data: updatedRows, error: updateErr } = await admin
     .from("nominations")
     .update({
@@ -61,7 +60,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: updateErr.message }, { status: 500 });
   }
 
-  // Count total nominations now under this normalized value
   const { count: totalCount } = await admin
     .from("nominations")
     .select("*", { count: "exact", head: true })
@@ -69,9 +67,9 @@ export async function POST(request: NextRequest) {
     .eq("custom_normalized", newNormalized);
 
   let promotedNominee = null;
+  let migrationWarning: string | null = null;
 
   if (promoteToOfficial) {
-    // Check if an official nominee with this title (case-insensitive) already exists
     const { data: existing } = await admin
       .from("official_nominees")
       .select("*")
@@ -97,25 +95,45 @@ export async function POST(request: NextRequest) {
       }
       promotedNominee = patched;
     } else {
+      const baseInsert = {
+        category_id: categoryId,
+        nominee_type: "CUSTOM",
+        display_name: officialTitle,
+        subtitle: "Community Nominee",
+        avatar_url: iconUrl,
+        campaign_quote: campaignQuote,
+        nomination_count: totalCount ?? (updatedRows?.length ?? 1),
+        sort_order: 1,
+      };
+
       const { data: inserted, error: insErr } = await admin
         .from("official_nominees")
-        .insert({
-          category_id: categoryId,
-          nominee_type: "CUSTOM",
-          display_name: officialTitle,
-          subtitle: "Community Nominee",
-          avatar_url: iconUrl,
-          campaign_quote: campaignQuote,
-          nomination_count: totalCount ?? (updatedRows?.length ?? 1),
-          sort_order: 1,
-        })
+        .insert({ ...baseInsert, is_approved: false })
         .select("*")
         .single();
 
       if (insErr) {
-        return NextResponse.json({ error: insErr.message }, { status: 500 });
+        if (insErr.code === "42703" || insErr.message.includes("is_approved")) {
+          const retry = await admin
+            .from("official_nominees")
+            .insert(baseInsert)
+            .select("*")
+            .single();
+          if (retry.error) {
+            return NextResponse.json(
+              { error: retry.error.message },
+              { status: 500 }
+            );
+          }
+          promotedNominee = retry.data;
+          migrationWarning =
+            "Run supabase/migrations/2026_add_nominee_approval.sql in Supabase SQL Editor to enable explicit is_approved gating.";
+        } else {
+          return NextResponse.json({ error: insErr.message }, { status: 500 });
+        }
+      } else {
+        promotedNominee = inserted;
       }
-      promotedNominee = inserted;
     }
   }
 
@@ -123,5 +141,6 @@ export async function POST(request: NextRequest) {
     merged_rows: updatedRows?.length ?? 0,
     total_count: totalCount ?? 0,
     promoted_nominee: promotedNominee,
+    migration_warning: migrationWarning,
   });
 }

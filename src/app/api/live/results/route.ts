@@ -2,7 +2,13 @@ import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { getEffectivePhase } from "@/lib/time";
-import type { Category, OfficialNominee, SiteSettings } from "@/types/database";
+import { upgradeDiscordAvatarUrl } from "@/lib/utils";
+import type {
+  Category,
+  OfficialNominee,
+  ServerMember,
+  SiteSettings,
+} from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +24,7 @@ export async function GET() {
     { data: categories },
     { data: nominees },
     { data: votes },
+    { data: members },
   ] = await Promise.all([
     admin.from("site_settings").select("*").eq("id", 1).maybeSingle(),
     admin.from("categories").select("*").order("sort_order", { ascending: true }),
@@ -27,11 +34,17 @@ export async function GET() {
       .order("sort_order", { ascending: true })
       .order("nomination_count", { ascending: false }),
     admin.from("votes").select("category_id, nominee_id"),
+    admin.from("server_members").select("discord_id, username, display_name, avatar_url"),
   ]);
 
   const effectivePhase = getEffectivePhase(settingsRow as SiteSettings | null);
   const catList = (categories as Category[] | null) ?? [];
   const nomList = (nominees as OfficialNominee[] | null) ?? [];
+
+  const memberMap = new Map<string, Pick<ServerMember, "discord_id" | "username" | "display_name" | "avatar_url">>();
+  for (const m of (members as Array<Pick<ServerMember, "discord_id" | "username" | "display_name" | "avatar_url">> | null) ?? []) {
+    memberMap.set(m.discord_id, m);
+  }
 
   const catVoteTotals = new Map<number, number>();
   const nomVoteTotals = new Map<string, number>();
@@ -43,20 +56,40 @@ export async function GET() {
 
   const categoriesWithResults = catList.map((cat) => {
     const totalVotes = catVoteTotals.get(cat.id) ?? 0;
-    const catNominees = nomList
-      .filter((n) => n.category_id === cat.id)
-      .map((n) => {
-        const count = nomVoteTotals.get(n.id) ?? 0;
-        const pct =
-          totalVotes > 0 ? Math.round((count / totalVotes) * 1000) / 10 : 0;
-        return {
-          ...n,
-          vote_count: count,
-          vote_percentage: pct,
-        };
-      });
+    const rawForCat = nomList.filter((n) => n.category_id === cat.id);
+    const approvedForCat = rawForCat.filter((n) => n.is_approved !== false);
+    const sourceNominees = approvedForCat.length > 0 ? approvedForCat : rawForCat;
 
-    // Determine #1 vote-getter (ties broken by nomination_count then sort_order)
+    const catNominees = sourceNominees.map((n) => {
+      const count = nomVoteTotals.get(n.id) ?? 0;
+      const pct =
+        totalVotes > 0 ? Math.round((count / totalVotes) * 1000) / 10 : 0;
+
+      // Refresh high-res Discord avatars from server_members when linked
+      const primaryMember = n.target_discord_id
+        ? memberMap.get(n.target_discord_id)
+        : n.duo_member_1_id
+          ? memberMap.get(n.duo_member_1_id)
+          : undefined;
+      const secondaryMember = n.duo_member_2_id
+        ? memberMap.get(n.duo_member_2_id)
+        : undefined;
+
+      const avatarRaw = n.avatar_url || primaryMember?.avatar_url || null;
+      const secondaryRaw =
+        n.secondary_avatar_url || secondaryMember?.avatar_url || null;
+
+      return {
+        ...n,
+        avatar_url: avatarRaw ? upgradeDiscordAvatarUrl(avatarRaw, 512) : null,
+        secondary_avatar_url: secondaryRaw
+          ? upgradeDiscordAvatarUrl(secondaryRaw, 512)
+          : null,
+        vote_count: count,
+        vote_percentage: pct,
+      };
+    });
+
     const sortedByVotes = [...catNominees].sort(
       (a, b) =>
         (b.vote_count ?? 0) - (a.vote_count ?? 0) ||

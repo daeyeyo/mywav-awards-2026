@@ -212,18 +212,25 @@ export function NominationPortalClient({
     <div className="mx-auto max-w-6xl px-4 py-10 space-y-8">
       {/* Header Banner */}
       <div className="glass-card-gold rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-gold-300">
-            <Award className="h-4 w-4" />
-            Phase 1 · Smart Nomination Portal
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <img
+              src="/logos/mywav-horizontal.png"
+              alt="WAV Malaysia"
+              className="h-8 sm:h-9 w-auto object-contain opacity-95"
+            />
+            <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-gold-300">
+              <Award className="h-4 w-4" />
+              Phase 1 · Nominates
+            </span>
           </div>
           <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-white">
             Nominate Your MYWAV 2026 Icons
           </h1>
           <p className="text-sm text-slate-300 max-w-2xl">
-            Submit 1 nomination per category. Search members by display name or
-            Discord handle, pair duos automatically, or pick from existing
-            community suggestions.
+            Submit 1 nomination per category across the Malaysian WAV Community.
+            Search members by display name or Discord handle, pair duos
+            automatically, or pick from existing community suggestions.
           </p>
         </div>
 

@@ -33,7 +33,7 @@ async function main() {
         show_live_percentages: true,
         ceremony_title: "MYWAV Awards 2026",
         announcement_banner:
-          "Welcome to MYWAV Awards 2026 — Celebrating Malaysia's tripleS WAV Community!",
+          "Welcome to MYWAV Awards 2026 — Celebrating the Malaysian WAV Community!",
       },
       { onConflict: "id", ignoreDuplicates: true }
     );

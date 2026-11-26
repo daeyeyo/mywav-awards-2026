@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { normalizeDuoPair } from "@/lib/constants";
+import { upgradeDiscordAvatarUrl } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -34,12 +35,12 @@ export async function POST(request: NextRequest) {
         : null,
     avatar_url:
       typeof body?.avatar_url === "string" && body.avatar_url.trim()
-        ? body.avatar_url.trim()
+        ? upgradeDiscordAvatarUrl(body.avatar_url.trim(), 512)
         : null,
     secondary_avatar_url:
       typeof body?.secondary_avatar_url === "string" &&
       body.secondary_avatar_url.trim()
-        ? body.secondary_avatar_url.trim()
+        ? upgradeDiscordAvatarUrl(body.secondary_avatar_url.trim(), 512)
         : null,
     campaign_quote:
       typeof body?.campaign_quote === "string" && body.campaign_quote.trim()
@@ -66,13 +67,32 @@ export async function POST(request: NextRequest) {
     payload.duo_pair_key = pair.duo_pair_key;
   }
 
+  const isApproved = body?.is_approved === true;
   const { data, error } = await admin
     .from("official_nominees")
-    .insert(payload)
+    .insert({ ...payload, is_approved: isApproved })
     .select("*")
     .single();
 
   if (error) {
+    if (error.code === "42703" || error.message.includes("is_approved")) {
+      const retry = await admin
+        .from("official_nominees")
+        .insert(payload)
+        .select("*")
+        .single();
+      if (retry.error) {
+        return NextResponse.json(
+          { error: retry.error.message },
+          { status: 500 }
+        );
+      }
+      return NextResponse.json({
+        nominee: retry.data,
+        migration_warning:
+          "Run supabase/migrations/2026_add_nominee_approval.sql in Supabase SQL Editor to enable explicit is_approved gating.",
+      });
+    }
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 

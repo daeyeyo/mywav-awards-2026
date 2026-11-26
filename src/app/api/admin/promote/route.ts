@@ -1,9 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { upgradeDiscordAvatarUrl } from "@/lib/utils";
 import type { Category, Nomination, ServerMember } from "@/types/database";
 
 export const dynamic = "force-dynamic";
+
+async function upsertOfficialNomineeWithApprovalFallback(
+  admin: ReturnType<typeof createAdminSupabaseClient>,
+  row: Record<string, unknown>,
+  onConflict: string
+): Promise<{ ok: boolean; missingApprovalColumn: boolean }> {
+  const withApproval = { ...row, is_approved: false };
+  const { error } = await admin
+    .from("official_nominees")
+    .upsert(withApproval, { onConflict });
+
+  if (!error) {
+    return { ok: true, missingApprovalColumn: false };
+  }
+
+  // Postgres 42703: column is_approved does not exist yet in an unmigrated DB
+  if (error.code === "42703" || error.message.includes("is_approved")) {
+    const retry = await admin
+      .from("official_nominees")
+      .upsert(row, { onConflict });
+    return { ok: !retry.error, missingApprovalColumn: true };
+  }
+
+  return { ok: false, missingApprovalColumn: false };
+}
 
 async function promoteForCategory(
   admin: ReturnType<typeof createAdminSupabaseClient>,
@@ -11,12 +37,17 @@ async function promoteForCategory(
   nominations: Nomination[],
   memberMap: Map<string, ServerMember>,
   topN: number
-): Promise<number> {
+): Promise<{ promoted: number; missingApprovalColumn: boolean }> {
+  let missingApprovalColumn = false;
+
   if (cat.category_type === "MEMBER") {
     const counts = new Map<string, number>();
     for (const n of nominations) {
       if (n.category_id === cat.id && n.target_discord_id) {
-        counts.set(n.target_discord_id, (counts.get(n.target_discord_id) ?? 0) + 1);
+        counts.set(
+          n.target_discord_id,
+          (counts.get(n.target_discord_id) ?? 0) + 1
+        );
       }
     }
     const ranked = Array.from(counts.entries())
@@ -27,22 +58,26 @@ async function promoteForCategory(
     for (let idx = 0; idx < ranked.length; idx++) {
       const [discordId, count] = ranked[idx];
       const m = memberMap.get(discordId);
-      const { error } = await admin.from("official_nominees").upsert(
+      const res = await upsertOfficialNomineeWithApprovalFallback(
+        admin,
         {
           category_id: cat.id,
           nominee_type: "MEMBER",
           target_discord_id: discordId,
           display_name: m?.display_name ?? discordId,
           subtitle: m ? `@${m.username}` : discordId,
-          avatar_url: m?.avatar_url ?? null,
+          avatar_url: m?.avatar_url
+            ? upgradeDiscordAvatarUrl(m.avatar_url, 512)
+            : null,
           nomination_count: count,
           sort_order: idx + 1,
         },
-        { onConflict: "category_id,target_discord_id" }
+        "category_id,target_discord_id"
       );
-      if (!error) promoted++;
+      if (res.missingApprovalColumn) missingApprovalColumn = true;
+      if (res.ok) promoted++;
     }
-    return promoted;
+    return { promoted, missingApprovalColumn };
   }
 
   if (cat.category_type === "DUO") {
@@ -73,7 +108,8 @@ async function promoteForCategory(
       const [pairKey, info] = ranked[idx];
       const mem1 = memberMap.get(info.m1);
       const mem2 = memberMap.get(info.m2);
-      const { error } = await admin.from("official_nominees").upsert(
+      const res = await upsertOfficialNomineeWithApprovalFallback(
+        admin,
         {
           category_id: cat.id,
           nominee_type: "DUO",
@@ -82,19 +118,24 @@ async function promoteForCategory(
           duo_pair_key: pairKey,
           display_name: `${mem1?.display_name ?? info.m1} × ${mem2?.display_name ?? info.m2}`,
           subtitle: `@${mem1?.username ?? info.m1} & @${mem2?.username ?? info.m2}`,
-          avatar_url: mem1?.avatar_url ?? null,
-          secondary_avatar_url: mem2?.avatar_url ?? null,
+          avatar_url: mem1?.avatar_url
+            ? upgradeDiscordAvatarUrl(mem1.avatar_url, 512)
+            : null,
+          secondary_avatar_url: mem2?.avatar_url
+            ? upgradeDiscordAvatarUrl(mem2.avatar_url, 512)
+            : null,
           nomination_count: info.count,
           sort_order: idx + 1,
         },
-        { onConflict: "category_id,duo_pair_key" }
+        "category_id,duo_pair_key"
       );
-      if (!error) promoted++;
+      if (res.missingApprovalColumn) missingApprovalColumn = true;
+      if (res.ok) promoted++;
     }
-    return promoted;
+    return { promoted, missingApprovalColumn };
   }
 
-  return 0;
+  return { promoted: 0, missingApprovalColumn: false };
 }
 
 export async function POST(request: NextRequest) {
@@ -125,23 +166,29 @@ export async function POST(request: NextRequest) {
   }
 
   let totalPromoted = 0;
+  let missingApprovalColumn = false;
 
   if (autoAllMembers) {
     const targets = catList.filter(
       (c) => c.category_type === "MEMBER" || c.category_type === "DUO"
     );
     for (const cat of targets) {
-      totalPromoted += await promoteForCategory(
+      const res = await promoteForCategory(
         admin,
         cat,
         nomList,
         memberMap,
         topN
       );
+      totalPromoted += res.promoted;
+      if (res.missingApprovalColumn) missingApprovalColumn = true;
     }
     return NextResponse.json({
       promoted_count: totalPromoted,
       categories_processed: targets.length,
+      migration_warning: missingApprovalColumn
+        ? "Run supabase/migrations/2026_add_nominee_approval.sql in Supabase SQL Editor to enable explicit is_approved gating."
+        : null,
     });
   }
 
@@ -157,9 +204,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Category not found" }, { status: 404 });
   }
 
-  totalPromoted = await promoteForCategory(admin, cat, nomList, memberMap, topN);
+  const res = await promoteForCategory(admin, cat, nomList, memberMap, topN);
   return NextResponse.json({
-    promoted_count: totalPromoted,
+    promoted_count: res.promoted,
     category_id: cat.id,
+    migration_warning: res.missingApprovalColumn
+      ? "Run supabase/migrations/2026_add_nominee_approval.sql in Supabase SQL Editor to enable explicit is_approved gating."
+      : null,
   });
 }

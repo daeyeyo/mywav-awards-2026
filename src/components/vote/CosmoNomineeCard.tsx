@@ -2,7 +2,8 @@
 
 import { motion } from "framer-motion";
 import { Check, Crown, Sparkles } from "lucide-react";
-import { cn, resolveAvatarUrl } from "@/lib/utils";
+import { MemberAvatar } from "@/components/MemberAvatar";
+import { cn } from "@/lib/utils";
 import type { OfficialNominee } from "@/types/database";
 
 interface CosmoNomineeCardProps {
@@ -23,13 +24,7 @@ export function CosmoNomineeCard({
   onSelect,
 }: CosmoNomineeCardProps) {
   const isDuo = nominee.nominee_type === "DUO";
-  const primaryAvatar = resolveAvatarUrl(
-    nominee.avatar_url,
-    nominee.target_discord_id ?? nominee.duo_member_1_id
-  );
-  const secondaryAvatar = isDuo
-    ? resolveAvatarUrl(nominee.secondary_avatar_url, nominee.duo_member_2_id)
-    : null;
+  const primaryId = nominee.target_discord_id ?? nominee.duo_member_1_id;
 
   return (
     <motion.button
@@ -49,10 +44,10 @@ export function CosmoNomineeCard({
       {/* Holographic sheen overlay */}
       <div className="pointer-events-none absolute inset-0 holo-sheen opacity-60 group-hover:opacity-100 transition" />
 
-      {/* COSMO Objekt serial header */}
+      {/* Finalist serial header */}
       <div className="relative z-10 flex items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
         <span className="font-mono text-[10px] font-bold tracking-[0.2em] text-slate-400">
-          OBJEKT #{String(index + 1).padStart(2, "0")}
+          FINALIST #{String(index + 1).padStart(2, "0")}
         </span>
         {selected ? (
           <span className="inline-flex items-center gap-1 rounded-full bg-gold-400 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-obsidian shadow">
@@ -66,34 +61,40 @@ export function CosmoNomineeCard({
         )}
       </div>
 
-      {/* Avatar & Identity */}
+      {/* High-Res Avatar & Identity */}
       <div className="relative z-10 flex flex-col items-center text-center py-4 space-y-3">
-        {isDuo && secondaryAvatar ? (
+        {isDuo && (nominee.secondary_avatar_url || nominee.duo_member_2_id) ? (
           <div className="flex items-center -space-x-3">
-            <img
-              src={primaryAvatar}
+            <MemberAvatar
+              src={nominee.avatar_url}
+              discordId={primaryId}
               alt={nominee.display_name}
+              size={512}
               className={cn(
-                "h-16 w-16 rounded-2xl object-cover border-2 transition",
+                "h-16 w-16 rounded-2xl border-2 transition",
                 selected ? "border-gold-300" : "border-slate-300/30"
               )}
             />
-            <img
-              src={secondaryAvatar}
+            <MemberAvatar
+              src={nominee.secondary_avatar_url}
+              discordId={nominee.duo_member_2_id}
               alt={nominee.display_name}
+              size={512}
               className={cn(
-                "h-16 w-16 rounded-2xl object-cover border-2 transition",
+                "h-16 w-16 rounded-2xl border-2 transition",
                 selected ? "border-gold-300" : "border-slate-300/30"
               )}
             />
           </div>
         ) : (
           <div className="relative">
-            <img
-              src={primaryAvatar}
+            <MemberAvatar
+              src={nominee.avatar_url}
+              discordId={primaryId}
               alt={nominee.display_name}
+              size={512}
               className={cn(
-                "h-20 w-20 rounded-2xl object-cover border-2 transition",
+                "h-20 w-20 rounded-2xl border-2 transition",
                 selected
                   ? "border-gold-300 shadow-[0_0_24px_rgba(212,175,55,0.45)]"
                   : "border-slate-300/25"
@@ -123,7 +124,7 @@ export function CosmoNomineeCard({
         )}
       </div>
 
-      {/* Optional Phase 3 Live Tug-of-War Percentage Bar */}
+      {/* Optional Phase 2 Voting Live Share Bar */}
       {showPercentage && typeof nominee.vote_percentage === "number" && (
         <div className="relative z-10 pt-2 border-t border-white/[0.08] space-y-1">
           <div className="flex items-center justify-between text-[11px]">

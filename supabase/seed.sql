@@ -18,7 +18,7 @@ VALUES (
   false,
   true,
   'MYWAV Awards 2026',
-  'Welcome to MYWAV Awards 2026 — Celebrating Malaysia''s tripleS WAV Community!'
+  'Welcome to MYWAV Awards 2026 — Celebrating the Malaysian WAV Community!'
 )
 ON CONFLICT (id) DO NOTHING;
 

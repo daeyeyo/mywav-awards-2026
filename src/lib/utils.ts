@@ -17,16 +17,35 @@ export function getDiscordDefaultAvatar(discordId?: string | null): string {
   }
 }
 
+export function upgradeDiscordAvatarUrl(url: string, size = 512): string {
+  try {
+    const parsed = new URL(url);
+    if (
+      parsed.hostname === "cdn.discordapp.com" ||
+      parsed.hostname === "media.discordapp.net"
+    ) {
+      parsed.searchParams.set("size", String(size));
+      return parsed.toString();
+    }
+    return url;
+  } catch {
+    return url;
+  }
+}
+
 export function resolveAvatarUrl(
   url?: string | null,
-  discordId?: string | null
+  discordId?: string | null,
+  size = 512
 ): string {
-  if (url && url.trim().length > 0) return url;
+  if (url && url.trim().length > 0) {
+    return upgradeDiscordAvatarUrl(url.trim(), size);
+  }
   return getDiscordDefaultAvatar(discordId);
 }
 
 /**
- * Generates a COSMO-style Objekt receipt serial code, e.g. MYWAV-26-A8K9Z
+ * Generates an official VIP ballot receipt serial code, e.g. MW26-261126-1234-A8K9
  */
 export function generateReceiptCode(discordId: string, voteDate: string): string {
   const cleanDate = voteDate.replace(/-/g, "").slice(2); // YYMMDD

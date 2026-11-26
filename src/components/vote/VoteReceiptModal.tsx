@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { toPng } from "html-to-image";
-import { Crown, Download, Loader2, Sparkles, X } from "lucide-react";
+import { Download, Loader2, Sparkles, X } from "lucide-react";
 import { resolveAvatarUrl, toCorsSafeImageUrl } from "@/lib/utils";
 import type {
   Category,
@@ -81,7 +81,7 @@ export function VoteReceiptModal({
           </button>
         </div>
 
-        {/* Printable VIP MAMA / COSMO Ticket Card */}
+        {/* Printable VIP Ballot Receipt Card */}
         <div
           ref={cardRef}
           className="relative overflow-hidden rounded-3xl border border-gold-400/50 bg-[#0B0B13] p-6 text-white shadow-[0_25px_70px_rgba(212,175,55,0.22)]"
@@ -90,14 +90,18 @@ export function VoteReceiptModal({
           <div className="flex items-center justify-between border-b border-gold-400/25 pb-4">
             <div className="flex items-center gap-2.5">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-gold-400/50 bg-gold-500/20">
-                <Crown className="h-5 w-5 text-gold-300" />
+                <img
+                  src="/logos/mywav-icon.png"
+                  alt="MYWAV Crest"
+                  className="h-7 w-7 object-contain"
+                />
               </div>
               <div>
                 <div className="font-display text-lg font-extrabold tracking-tight text-gold-300">
                   MYWAV AWARDS 2026
                 </div>
                 <div className="text-[10px] uppercase tracking-[0.24em] text-slate-400">
-                  VIP COSMO BALLOT RECEIPT
+                  VIP OFFICIAL BALLOT PASS
                 </div>
               </div>
             </div>
@@ -169,7 +173,7 @@ export function VoteReceiptModal({
 
           {/* Ticket Footer */}
           <div className="mt-5 flex items-center justify-between border-t border-dashed border-white/15 pt-3 text-[10px] font-mono text-slate-400">
-            <span>MALAYSIA tripleS WAV COMMUNITY</span>
+            <span>MALAYSIAN WAV COMMUNITY</span>
             <span className="text-gold-300">OFFICIAL STAMP · UTC+8</span>
           </div>
         </div>

@@ -1,6 +1,6 @@
 # MYWAV Awards 2026
 
-A full-stack K-pop music award show web application (MAMA / MMA / tripleS COSMO inspired) built for the Malaysian tripleS (`MYWAV`) Discord community.
+A full-stack K-pop music award show web application built for the **Malaysian WAV Community** Discord server.
 
 ## Tech Stack
 - **Framework**: Next.js 15 (App Router), React 19, TypeScript
@@ -37,6 +37,7 @@ Environment variables:
 
 1. Open your Supabase Dashboard → **SQL Editor**.
 2. Run [`supabase/schema.sql`](./supabase/schema.sql) to create all enums, 7 tables (`site_settings`, `categories`, `server_members`, `nominations`, `official_nominees`, `votes`, `daily_ballots`), helper functions, and strict Row Level Security (RLS) policies.
+   - **Existing databases**: If you already ran `schema.sql` earlier, run [`supabase/migrations/2026_add_nominee_approval.sql`](./supabase/migrations/2026_add_nominee_approval.sql) to add the `is_approved` column and update the voting RLS policy.
 3. Seed all 24 MYWAV Awards 2026 categories and initial `site_settings` either by:
    - Running [`supabase/seed.sql`](./supabase/seed.sql) in the SQL Editor, **or**
    - Running the Node seed script locally:
@@ -64,37 +65,27 @@ Environment variables:
 
 ---
 
-## 4. Syncing MYWAV Discord Server Members
+## 4. Syncing Malaysian WAV Discord Server Members
 
-Only users whose `discord_id` exists in `server_members` can submit nominations or cast ballots.
+Any Discord user who signs in via OAuth2 is automatically registered in `server_members`, and admins can also sync the entire server upfront so every member is searchable in `/nominate` before logging in.
 
 ### Option A: Discord Bot API (Recommended)
 1. In your Discord Developer Portal app → **Bot**:
    - Reset/copy the **Bot Token** into `DISCORD_BOT_TOKEN`.
    - Enable **SERVER MEMBERS INTENT** under *Privileged Gateway Intents*.
 2. Invite the bot to your MYWAV Discord server (`bot` scope).
-3. In `/admin`, click **Sync via Discord Bot API**.
+3. In `/admin`, click **Sync via Discord Bot API** (fetches high-resolution `512px` Discord avatars).
 
 ### Option B: JSON Fallback Upload
-If `DISCORD_BOT_TOKEN` is not configured yet, go to `/admin`, download **Sample JSON**, and upload a JSON array of members with:
-```json
-[
-  {
-    "discord_id": "123456789012345678",
-    "username": "tonebit",
-    "display_name": "dae",
-    "avatar_url": "https://cdn.discordapp.com/embed/avatars/0.png",
-    "joined_year": 2026
-  }
-]
-```
+If `DISCORD_BOT_TOKEN` is not configured yet, go to `/admin`, download **Sample JSON**, and upload a JSON array of members.
 
 ---
 
-## 5. Event Phases & Routes
+## 5. 3-Phase Event Flow & Routes
 
-- `/` — Event Overview, MYT (UTC+8) Countdown, 5-Phase Roadmap, and all 24 Categories.
-- `/nominate` — **Phase 1**: Smart member autocomplete (`[Avatar] Display Name (@username)`), normalized Duo pairs, and case-insensitive Custom suggestion chips.
-- `/admin` — **Phase 2 & Global Control**: Member/Duo auto-tally & 1-click Top 5 promotion, Custom Category Merge Workbench (with similarity clustering), Nominee Polish & Campaign Quotes, and Phase Controller.
-- `/vote` — **Phase 3 & 4**: COSMO Objekt voting cards, daily 00:00 MYT ballot resets, optional Phase 3 live percentages (hidden in Phase 4 Blind), confetti + gold stamp, and downloadable PNG VIP Receipt (`html-to-image`).
-- `/live` — **Phase 5 (Admin-Only)**: Fullscreen 16:9 Discord screen-share presenter stage with keyboard navigation (`Space` / `ArrowRight` / `ArrowLeft` / `F` / `M` / `G`), Web Audio API drumroll + fanfare, and automatic #1 winner reveal.
+- `/` — Event Overview, MYT (UTC+8) Countdown, 3-Phase Roadmap, and all 24 Categories.
+- `/nominate` — **Phase 1 · Nominates**: Smart member autocomplete (`[Avatar] Display Name (@username)`), normalized Duo pairs, and case-insensitive Custom suggestion chips.
+- `/admin` — **Admin Control & Approval Gate**: Member/Duo auto-tally, Custom Category Merge Workbench, per-nominee & per-category **Approval Gate**, and one-click **"Approve All Pending & Open Voting"**.
+- `/vote` — **Phase 2 · Voting**: Admin-approved finalist cards, daily `00:00 MYT` ballot resets, optional live share bars (hidden in Blind Finale), confetti + gold stamp, and downloadable PNG VIP Pass (`html-to-image`).
+- `/ceremony` — **Phase 3 · The Ceremony Hub**: Public showcase of approved finalists and Discord VC / Stage schedule.
+- `/live` — **Phase 3 · Live Presenter Stage (Admin-Only)**: 16:9 Discord VC/Stage screen-share view featuring high-res avatars, **Host Cue / MC Prompt** (`H`), **Clean Broadcast Mode** (`C`), tier filters, Web Audio API drumroll (`D`) & winner reveal (`R`), and **Copy Channel Recap** for Discord announcements.
