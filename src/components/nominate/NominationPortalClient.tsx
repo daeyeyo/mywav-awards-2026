@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Award,
   CheckCircle2,
   Loader2,
   Lock,
   Plus,
+  RotateCcw,
   Save,
+  Search,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
 import {
   TIER_META,
@@ -60,6 +63,10 @@ export function NominationPortalClient({
   session,
 }: NominationPortalClientProps) {
   const [activeTier, setActiveTier] = useState<CategoryTier | "ALL">("ALL");
+  const [statusFilter, setStatusFilter] = useState<
+    "ALL" | "REMAINING" | "STARTED"
+  >("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
   const [nominationsByCat, setNominationsByCat] = useState<
     Record<number, Nomination[]>
   >({});
@@ -104,6 +111,22 @@ export function NominationPortalClient({
       }
     })();
   }, [session.isVerifiedMember]);
+
+  const visibleCategories = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return categories.filter((c) => {
+      if (activeTier !== "ALL" && c.tier !== activeTier) return false;
+      const count = (nominationsByCat[c.id] ?? []).length;
+      const maxSlots = getMaxNominationsForCategory(c.category_type);
+      if (statusFilter === "REMAINING" && count >= maxSlots) return false;
+      if (statusFilter === "STARTED" && count === 0) return false;
+      if (q) {
+        const hay = `${c.name} ${c.description} ${c.slug}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [categories, activeTier, statusFilter, searchQuery, nominationsByCat]);
 
   if (!session.isAuthenticated || !session.isVerifiedMember) {
     return (
@@ -332,52 +355,56 @@ export function NominationPortalClient({
     0
   );
 
-  const visibleCategories =
-    activeTier === "ALL"
-      ? categories
-      : categories.filter((c) => c.tier === activeTier);
-
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 space-y-8">
-      {/* Header Banner */}
-      <div className="glass-card-gold rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="space-y-2.5">
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:py-10 space-y-6">
+      {/* Page Sub-Header Band */}
+      <div className="glass-card-gold rounded-2xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-3">
             <img
               src="/logos/mywav-horizontal.png"
               alt="WAV Malaysia"
-              className="h-8 sm:h-9 w-auto object-contain opacity-95"
+              className="h-7 sm:h-8 w-auto object-contain opacity-95"
             />
-            <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-gold-300">
-              <Award className="h-4 w-4" />
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/35 bg-gold-500/12 px-3 py-0.5 text-[11px] font-bold uppercase tracking-[0.18em] text-gold-300">
+              <Award className="h-3.5 w-3.5" />
               Phase 1 · Nominates
             </span>
           </div>
-          <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-white">
+
+          <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-white">
             Nominate Your MYWAV 2026 Icons
           </h1>
-          <p className="text-sm text-slate-300 max-w-2xl">
-            Submit up to <strong>3 distinct nominees per category</strong> (up
-            to <strong>2 pairs</strong> for Best Duo) across the Malaysian WAV
-            Community. Every nomination carries equal weight (1 count each) and
-            stays editable anytime until Phase 1 closes.
+
+          <p className="text-xs sm:text-sm text-zinc-300 max-w-2xl leading-relaxed">
+            Submit up to <strong className="text-white">3 distinct nominees</strong>{" "}
+            per category (up to <strong className="text-white">2 normalized pairs</strong>{" "}
+            for Best Duo). Every pick carries equal weight (1 count each) and stays{" "}
+            <strong className="text-gold-200">
+              editable anytime until Phase 1 closes — no daily reset
+            </strong>
+            .
           </p>
         </div>
 
-        <div className="rounded-2xl border border-gold-400/35 bg-black/40 px-5 py-4 min-w-[230px] text-center space-y-1">
-          <div className="font-mono text-2xl font-extrabold text-gold-300">
-            {categoriesStartedCount} / {categories.length}
-          </div>
-          <div className="text-xs text-slate-400">
-            Categories Nominated ·{" "}
-            <span className="text-gold-200 font-semibold">
+        {/* Crisp Progress Telemetry Box */}
+        <div className="rounded-xl border border-gold-400/30 bg-[#0B0B0F]/80 px-5 py-4 min-w-[235px] space-y-2 shrink-0">
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
+              Progress
+            </span>
+            <span className="font-mono text-xs font-semibold tabular-nums text-gold-200">
               {totalSubmittedCount} picks
             </span>
           </div>
-          <div className="pt-1.5">
+          <div className="font-mono text-2xl font-extrabold tabular-nums text-gold-300 leading-none">
+            {categoriesStartedCount} / {categories.length}
+          </div>
+          <div className="text-[11px] text-zinc-400">Categories Started</div>
+          <div className="pt-1">
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-gold-500 to-gold-300 transition-all"
+                className="h-full rounded-full bg-gradient-to-r from-gold-500 to-gold-300 transition-all duration-300"
                 style={{
                   width: `${Math.round(
                     (categoriesStartedCount / Math.max(1, categories.length)) *
@@ -391,46 +418,112 @@ export function NominationPortalClient({
       </div>
 
       {!isPhase1 && (
-        <div className="flex items-center gap-3 rounded-2xl border border-amber-400/40 bg-amber-500/10 px-5 py-4 text-sm text-amber-200">
-          <Lock className="h-5 w-5 shrink-0" />
+        <div className="flex items-center gap-3 rounded-xl border border-amber-400/35 bg-amber-500/10 px-4 py-3.5 text-xs sm:text-sm text-amber-200">
+          <Lock className="h-4 w-4 shrink-0" />
           <span>
-            Phase 1 nominations are currently locked. You can view your
-            submitted nominations below, but edits are disabled.
+            Phase 1 nominations are closed. Admins are reviewing nominee
+            eligibility and selecting the final Top 5 nominees per category
+            before deploying Voting. You can view your submitted picks below.
           </span>
         </div>
       )}
 
-      {/* Tier Filter Tabs */}
-      <div className="flex flex-wrap gap-2">
-        {[
-          { key: "ALL", label: `All (${categories.length})` },
-          { key: "TIER_1", label: "Tier 1 · Special & Community" },
-          { key: "TIER_2", label: "Tier 2 · MYWAV Bonsang" },
-          { key: "TIER_3", label: "Tier 3 · MYWAV Daesang" },
-        ].map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            onClick={() => setActiveTier(tab.key as CategoryTier | "ALL")}
-            className={cn(
-              "rounded-xl border px-4 py-2 text-xs sm:text-sm font-semibold transition",
-              activeTier === tab.key
-                ? "border-gold-400/60 bg-gold-500/15 text-gold-300"
-                : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.08]"
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {/* Apollo-inspired Filter Toolbar */}
+      <div className="panel-toolbar flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 rounded-xl p-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { key: "ALL", label: `All (${categories.length})` },
+            { key: "TIER_1", label: "Special" },
+            { key: "TIER_2", label: "Bonsang" },
+            { key: "TIER_3", label: "Daesang" },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setActiveTier(tab.key as CategoryTier | "ALL")}
+              className={cn(
+                "h-8 rounded-lg px-3 text-xs font-medium transition focus-ring",
+                activeTier === tab.key
+                  ? "border border-gold-400/50 bg-gold-500/15 text-gold-200"
+                  : "border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+
+          <div className="hidden sm:block h-4 w-px bg-white/[0.1] mx-1" />
+
+          {(
+            [
+              { key: "ALL", label: "Any Status" },
+              { key: "REMAINING", label: "Slots Left" },
+              { key: "STARTED", label: "Started" },
+            ] as const
+          ).map((st) => (
+            <button
+              key={st.key}
+              type="button"
+              onClick={() => setStatusFilter(st.key)}
+              className={cn(
+                "h-8 rounded-lg px-2.5 text-[11px] font-semibold transition focus-ring",
+                statusFilter === st.key
+                  ? "border border-white/[0.14] bg-[#222230] text-white"
+                  : "border border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+              )}
+            >
+              {st.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full lg:w-60">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Filter categories..."
+            className="h-8 w-full rounded-lg border border-white/[0.1] bg-[#0B0B0F] pl-8 pr-7 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-gold-400/60 focus:outline-none focus:ring-1 focus:ring-gold-400/40"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center py-20 text-slate-400 gap-2">
+        <div className="flex items-center justify-center py-20 text-zinc-400 gap-2 text-sm">
           <Loader2 className="h-5 w-5 animate-spin text-gold-300" />
           <span>Loading your nominations...</span>
         </div>
+      ) : visibleCategories.length === 0 ? (
+        <div className="panel-card rounded-xl p-10 text-center space-y-3">
+          <p className="text-sm text-zinc-300">
+            No categories match your current filter.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTier("ALL");
+              setStatusFilter("ALL");
+              setSearchQuery("");
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#171720] px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-[#1E1E2A] transition focus-ring"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset Filters
+          </button>
+        </div>
       ) : (
-        <div className="grid gap-5 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2">
           {visibleCategories.map((cat) => {
             const savedList = nominationsByCat[cat.id] ?? [];
             const maxSlots = getMaxNominationsForCategory(cat.category_type);
@@ -438,8 +531,7 @@ export function NominationPortalClient({
             const draft = getDraft(cat.id);
             const tierMeta = TIER_META[cat.tier];
             const isAdding = busyCat === cat.id;
-            const catFeedback =
-              feedback?.catId === cat.id ? feedback : null;
+            const catFeedback = feedback?.catId === cat.id ? feedback : null;
 
             const excludedMemberIds = savedList
               .map((n) => n.target_discord_id)
@@ -455,53 +547,62 @@ export function NominationPortalClient({
               <div
                 key={cat.id}
                 className={cn(
-                  "glass-card rounded-2xl p-5 flex flex-col justify-between gap-4 transition",
-                  savedList.length > 0 && "border-emerald-400/35"
+                  "panel-card rounded-xl p-5 flex flex-col justify-between gap-4 transition",
+                  slotsFull
+                    ? "border-emerald-400/35"
+                    : savedList.length > 0
+                      ? "border-gold-400/25"
+                      : ""
                 )}
               >
                 <div className="space-y-4">
                   {/* Category Header */}
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-gold-300">
+                  <div className="flex items-start justify-between gap-3 border-b border-white/[0.07] pb-3.5">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-[11px] font-bold tabular-nums text-gold-300">
                           #{String(cat.sort_order).padStart(2, "0")}
                         </span>
                         <span
                           className={cn(
-                            "rounded-full border px-2 py-0.5 text-[10px] font-bold tracking-wider",
+                            "rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wider",
                             tierMeta.badgeClass
                           )}
                         >
-                          {cat.tier.replace("_", " ")}
+                          {tierMeta.shortName}
+                        </span>
+                        <span className="rounded border border-white/[0.08] bg-[#171720] px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
+                          {cat.category_type}
                         </span>
                       </div>
-                      <h2 className="mt-1.5 font-display text-lg font-bold text-white">
+                      <h2 className="mt-2 font-display text-base sm:text-lg font-bold text-white">
                         {cat.name}
                       </h2>
-                      <p className="text-xs text-slate-400">{cat.description}</p>
+                      <p className="mt-0.5 text-xs text-zinc-400">
+                        {cat.description}
+                      </p>
                     </div>
 
                     <span
                       className={cn(
-                        "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold shrink-0",
+                        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums shrink-0",
                         slotsFull
                           ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
                           : savedList.length > 0
                             ? "border-gold-400/40 bg-gold-500/15 text-gold-300"
-                            : "border-white/10 bg-white/[0.04] text-slate-400"
+                            : "border-white/[0.1] bg-[#171720] text-zinc-400"
                       )}
                     >
                       {savedList.length > 0 && (
                         <CheckCircle2 className="h-3 w-3" />
                       )}
-                      {savedList.length} / {maxSlots} nominated
+                      {savedList.length}/{maxSlots}
                     </span>
                   </div>
 
                   {/* Existing Saved Nominations List */}
                   {savedList.length > 0 && (
-                    <div className="space-y-2">
+                    <div className="divide-y divide-white/[0.06] overflow-hidden rounded-lg border border-white/[0.08] bg-[#0E0E14]">
                       {savedList.map((nom, idx) => {
                         const nomBusy = busyNomId === nom.id;
                         const reasonDraft = reasonEdits[nom.id] ?? "";
@@ -509,13 +610,10 @@ export function NominationPortalClient({
                           reasonDraft.trim() !== (nom.reason ?? "").trim();
 
                         return (
-                          <div
-                            key={nom.id}
-                            className="rounded-xl border border-emerald-400/25 bg-black/35 p-3 space-y-2"
-                          >
+                          <div key={nom.id} className="p-3 space-y-2">
                             <div className="flex items-center justify-between gap-2.5">
                               <div className="flex items-center gap-2.5 min-w-0">
-                                <span className="font-mono text-[11px] font-bold text-gold-300 shrink-0">
+                                <span className="font-mono text-[11px] font-bold tabular-nums text-gold-300 shrink-0">
                                   #{idx + 1}
                                 </span>
 
@@ -533,7 +631,7 @@ export function NominationPortalClient({
                                         <div className="text-xs font-bold text-white truncate">
                                           {nom.target_member.display_name}
                                         </div>
-                                        <div className="text-[11px] text-slate-400 truncate">
+                                        <div className="text-[11px] text-zinc-400 truncate">
                                           @{nom.target_member.username}
                                         </div>
                                       </div>
@@ -572,7 +670,7 @@ export function NominationPortalClient({
                                         {nom.duo_member_2?.display_name ??
                                           nom.duo_member_2_id}
                                       </div>
-                                      <div className="text-[11px] text-slate-400 truncate">
+                                      <div className="text-[11px] text-zinc-400 truncate">
                                         @{nom.duo_member_1?.username ?? ""}{" "}
                                         &amp; @
                                         {nom.duo_member_2?.username ?? ""}
@@ -586,7 +684,7 @@ export function NominationPortalClient({
                                     <div className="text-xs font-bold text-white truncate">
                                       {nom.custom_value}
                                     </div>
-                                    <div className="text-[10px] text-slate-400">
+                                    <div className="text-[10px] text-zinc-400">
                                       Equal weight (1 count)
                                     </div>
                                   </div>
@@ -598,7 +696,7 @@ export function NominationPortalClient({
                                   type="button"
                                   disabled={nomBusy}
                                   onClick={() => handleRemoveNomination(nom)}
-                                  className="rounded-lg border border-white/10 bg-white/[0.04] p-1.5 text-slate-400 hover:border-rose-400/40 hover:text-rose-300 transition shrink-0"
+                                  className="rounded-lg border border-white/[0.09] bg-[#171720] p-1.5 text-zinc-400 hover:border-rose-400/40 hover:text-rose-300 transition shrink-0 focus-ring"
                                   title="Remove nomination"
                                 >
                                   {nomBusy ? (
@@ -624,14 +722,14 @@ export function NominationPortalClient({
                                   }))
                                 }
                                 placeholder="Optional reason / iconic moment..."
-                                className="flex-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-gold-400/40 focus:outline-none disabled:opacity-60"
+                                className="flex-1 rounded-lg border border-white/[0.09] bg-[#14141C] px-2.5 py-1.5 text-[11px] text-zinc-200 placeholder:text-zinc-500 focus:border-gold-400/50 focus:outline-none disabled:opacity-60"
                               />
                               {isPhase1 && reasonDirty && (
                                 <button
                                   type="button"
                                   disabled={nomBusy}
                                   onClick={() => handleSaveReason(nom)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-gold-400/40 bg-gold-500/15 px-2.5 py-1 text-[11px] font-semibold text-gold-300 hover:bg-gold-500/25 transition shrink-0"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-gold-400/40 bg-gold-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-gold-300 hover:bg-gold-500/25 transition shrink-0 focus-ring"
                                 >
                                   <Save className="h-3 w-3" />
                                   Save
@@ -646,10 +744,10 @@ export function NominationPortalClient({
 
                   {/* Add Nomination Form (when Phase 1 is open & slots remain) */}
                   {isPhase1 && !slotsFull && (
-                    <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3.5 space-y-3">
-                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <div className="rounded-lg border border-white/[0.08] bg-[#16161F]/70 p-3.5 space-y-3">
+                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                         <span>
-                          Add Pick #{savedList.length + 1} of {maxSlots}
+                          Add Pick #{savedList.length + 1} of {maxSlots} · 1 count
                         </span>
                         {cat.category_type === "DUO" && (
                           <span className="inline-flex items-center gap-1 text-fuchsia-300">
@@ -707,7 +805,7 @@ export function NominationPortalClient({
                           updateDraft(cat.id, { reason: e.target.value })
                         }
                         placeholder="Optional reason / iconic moment context..."
-                        className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-gold-400/50 focus:outline-none disabled:opacity-50"
+                        className="h-9 w-full rounded-lg border border-white/[0.1] bg-[#0E0E14] px-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-gold-400/50 focus:outline-none focus:ring-1 focus:ring-gold-400/30 disabled:opacity-50"
                       />
 
                       <div className="flex justify-end">
@@ -715,7 +813,7 @@ export function NominationPortalClient({
                           type="button"
                           disabled={isAdding}
                           onClick={() => handleAddNomination(cat)}
-                          className="btn-gold inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs"
+                          className="btn-gold inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs"
                         >
                           {isAdding ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -729,16 +827,16 @@ export function NominationPortalClient({
                   )}
 
                   {isPhase1 && slotsFull && (
-                    <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/5 px-3.5 py-2 text-[11px] text-emerald-200/90">
+                    <div className="rounded-lg border border-emerald-400/25 bg-emerald-500/[0.07] px-3.5 py-2 text-[11px] text-emerald-200/90">
                       All {maxSlots}/{maxSlots} equal-weight slots filled —
-                      remove a pick above if you want to swap it.
+                      remove a pick above anytime before Phase 1 closes to swap.
                     </div>
                   )}
                 </div>
 
                 {/* Feedback Footer */}
                 {catFeedback && (
-                  <div className="pt-2 border-t border-white/[0.06] text-xs">
+                  <div className="pt-2.5 border-t border-white/[0.06] text-xs">
                     <span
                       className={
                         catFeedback.type === "ok"

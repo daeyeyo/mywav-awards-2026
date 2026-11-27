@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -10,11 +11,14 @@ import {
   Crown,
   Medal,
   Radio,
+  RotateCcw,
+  Search,
   Sparkles,
   Star,
   Trophy,
   Users,
   Vote,
+  X,
 } from "lucide-react";
 import {
   PHASE_META,
@@ -28,6 +32,7 @@ import { cn } from "@/lib/utils";
 import type {
   Category,
   CategoryTier,
+  CategoryType,
   EventPhase,
   SessionContextData,
   SiteSettings,
@@ -60,11 +65,40 @@ export function HomeClient({
   categories,
   session,
 }: HomeClientProps) {
+  const [tierFilter, setTierFilter] = useState<CategoryTier | "ALL">("ALL");
+  const [typeFilter, setTypeFilter] = useState<CategoryType | "ALL">("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+
   const phaseMeta =
     PHASE_META[effectivePhase] ?? PHASE_META.PHASE_1_NOMINATION;
   const currentSimpleStep = getSimplePhaseStep(effectivePhase);
   const isAdmin = Boolean(session?.isAdmin);
-  const safeCategories = Array.isArray(categories) ? categories : [];
+  const safeCategories = useMemo(
+    () => (Array.isArray(categories) ? categories : []),
+    [categories]
+  );
+
+  const filteredCategories = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return safeCategories.filter((cat) => {
+      if (tierFilter !== "ALL" && cat.tier !== tierFilter) return false;
+      if (typeFilter !== "ALL" && cat.category_type !== typeFilter) return false;
+      if (q) {
+        const hay = `${cat.name} ${cat.description} ${cat.slug}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [safeCategories, tierFilter, typeFilter, searchQuery]);
+
+  const hasActiveFilters =
+    tierFilter !== "ALL" || typeFilter !== "ALL" || searchQuery.trim() !== "";
+
+  const resetFilters = () => {
+    setTierFilter("ALL");
+    setTypeFilter("ALL");
+    setSearchQuery("");
+  };
 
   const primaryCta = (() => {
     switch (effectivePhase) {
@@ -76,17 +110,17 @@ export function HomeClient({
         };
       case "PHASE_2_SHORTLISTING":
         return {
-          href: isAdmin ? "/admin" : "/nominate",
+          href: isAdmin ? "/admin" : "/vote",
           label: isAdmin
-            ? "Review & Approve Shortlist"
-            : "View Nomination Status",
+            ? "Review Eligibility & Deploy Voting"
+            : "Voting Coming Soon",
           icon: Clock,
         };
       case "PHASE_3_VOTING":
       case "PHASE_4_BLIND":
         return {
           href: "/vote",
-          label: "Cast Your Daily Ballot",
+          label: "Claim Daily Ticket & Vote",
           icon: Vote,
         };
       case "PHASE_5_CEREMONY":
@@ -109,35 +143,35 @@ export function HomeClient({
   const CtaIcon = primaryCta.icon;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:py-14 space-y-16">
-      {/* Phase 3 Ceremony Live Soon Banner */}
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:py-12 space-y-12">
+      {/* Phase 3 Ceremony Live Banner */}
       {effectivePhase === "PHASE_5_CEREMONY" && (
         <motion.div
-          initial={{ opacity: 0, y: -12 }}
+          initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="relative overflow-hidden rounded-2xl border border-gold-400/50 bg-gradient-to-r from-gold-500/20 via-amber-500/10 to-slate-200/10 p-5 sm:p-6 shadow-[0_0_40px_rgba(212,175,55,0.2)]"
+          className="glass-card-gold relative overflow-hidden rounded-2xl p-5 sm:p-6"
         >
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-gold-400/50 bg-gold-500/20 animate-pulse-glow">
-                <Trophy className="h-6 w-6 text-gold-300" />
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-gold-400/40 bg-gold-500/15 animate-pulse-glow shrink-0">
+                <Trophy className="h-5 w-5 text-gold-300" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
                   <span className="inline-block h-2 w-2 rounded-full bg-gold-300 animate-ping" />
-                  <span className="text-xs font-bold uppercase tracking-[0.22em] text-gold-300">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-gold-300">
                     Phase 3 · The Ceremony
                   </span>
                 </div>
-                <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white">
-                  Ceremony Live Soon on Malaysian WAV Discord Stage!
+                <h2 className="font-display text-lg sm:text-xl font-extrabold text-white mt-0.5">
+                  Ceremony Live Soon on Malaysian WAV Discord Stage
                 </h2>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               <Link
                 href="/ceremony"
-                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition"
+                className="inline-flex items-center gap-2 rounded-xl border border-white/[0.12] bg-[#171720] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-[#1E1E2A] transition focus-ring"
               >
                 <Trophy className="h-4 w-4 text-gold-300" />
                 View Ceremony Hub
@@ -145,7 +179,7 @@ export function HomeClient({
               {isAdmin && (
                 <Link
                   href="/live"
-                  className="btn-gold inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs sm:text-sm"
+                  className="btn-gold inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm"
                 >
                   <Radio className="h-4 w-4" />
                   Open /live Presenter Stage
@@ -157,47 +191,47 @@ export function HomeClient({
       )}
 
       {/* Hero Stage */}
-      <section className="relative overflow-hidden rounded-3xl border border-white/10 glass-card p-8 sm:p-12 lg:p-14">
+      <section className="panel-card relative overflow-hidden rounded-2xl p-6 sm:p-10 lg:p-12">
         <div
           className="pointer-events-none absolute inset-0"
           style={{
             background:
-              "radial-gradient(circle 280px at 92% 8%, rgba(212, 175, 55, 0.1) 0%, transparent 70%), radial-gradient(circle 260px at 10% 95%, rgba(148, 163, 184, 0.08) 0%, transparent 70%)",
+              "radial-gradient(520px 260px at 85% 0%, rgba(212, 175, 55, 0.08) 0%, transparent 70%), radial-gradient(400px 240px at 10% 100%, rgba(161, 161, 170, 0.05) 0%, transparent 70%)",
           }}
         />
 
-        <div className="relative z-10 grid gap-10 lg:grid-cols-[1.25fr_0.75fr] lg:items-center">
-          <div className="space-y-6">
+        <div className="relative z-10 grid gap-8 lg:grid-cols-[1.22fr_0.78fr] lg:items-center">
+          <div className="space-y-5">
             <img
               src="/logos/mywav-horizontal.png"
               alt="WAV Malaysia"
-              className="h-14 sm:h-16 w-auto object-contain"
+              className="h-12 sm:h-14 w-auto object-contain"
             />
 
-            <div className="inline-flex items-center gap-2 rounded-full border border-gold-400/35 bg-gold-500/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-gold-300">
+            <div className="inline-flex items-center gap-2 rounded-full border border-gold-400/30 bg-gold-500/10 px-3.5 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-gold-300">
               <Sparkles className="h-3.5 w-3.5" />
-              Malaysian WAV Community Honors
+              Malaysian WAV Community · Official 2026 Honors
             </div>
 
-            <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.08]">
-              <span className="cosmo-holo-text">MYWAV AWARDS</span>
+            <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.06]">
+              <span className="awards-shimmer-text">MYWAV AWARDS</span>
               <span className="block text-white mt-1">2026</span>
             </h1>
 
-            <p className="max-w-2xl text-base sm:text-lg text-slate-300 leading-relaxed">
+            <p className="max-w-2xl text-sm sm:text-base text-zinc-300 leading-relaxed">
               From unforgettable VC chaos and Objekt whales to our Grand Daesang
               champions — nominate, vote daily on admin-approved finalists, and
               celebrate across{" "}
               <span className="text-gold-300 font-semibold">
-                24 community-curated categories
+                {safeCategories.length} community-curated categories
               </span>{" "}
               in Malaysia Time (UTC+8).
             </p>
 
-            <div className="flex flex-wrap items-center gap-3.5 pt-2">
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <Link
                 href={primaryCta.href}
-                className="btn-gold inline-flex items-center gap-2.5 rounded-xl px-6 py-3.5 text-sm sm:text-base"
+                className="btn-gold inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm"
               >
                 <CtaIcon className="h-4 w-4" />
                 <span>{primaryCta.label}</span>
@@ -206,73 +240,105 @@ export function HomeClient({
 
               <Link
                 href="#categories"
-                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-5 py-3.5 text-sm font-semibold text-slate-200 hover:bg-white/10 transition"
+                className="inline-flex items-center gap-2 rounded-xl border border-white/[0.12] bg-[#171720] px-5 py-3 text-sm font-semibold text-zinc-200 hover:bg-[#1E1E2A] hover:text-white transition focus-ring"
               >
-                Explore 24 Categories
+                Explore {safeCategories.length} Categories
               </Link>
             </div>
           </div>
 
-          {/* Right Live Phase & MYT Countdown Panel */}
-          <div className="glass-card-gold rounded-2xl p-6 space-y-5">
-            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+          {/* Right Live Phase Telemetry Panel (Apollo-inspired hairline matrix) */}
+          <div className="glass-card-gold overflow-hidden rounded-xl">
+            <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
               <div>
-                <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
-                  Active Phase ({currentSimpleStep} of 3)
-                </span>
-                <h3 className="mt-0.5 font-display text-lg font-bold text-white">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-400">
+                    Active Phase · Step {currentSimpleStep} of 3
+                  </span>
+                </div>
+                <h3 className="mt-1 font-display text-base sm:text-lg font-bold text-white">
                   {phaseMeta.label}
                 </h3>
               </div>
-              <img
-                src="/logos/mywav-icon.png"
-                alt="MYWAV Crest"
-                className="h-9 w-9 object-contain shrink-0"
-              />
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-gold-400/30 bg-[#171720] shrink-0">
+                <img
+                  src="/logos/mywav-icon.png"
+                  alt="MYWAV Crest"
+                  className="h-5 w-5 object-contain"
+                />
+              </div>
             </div>
 
-            <p className="text-xs text-slate-300 leading-relaxed">
-              {phaseMeta.description}
-            </p>
+            <div className="px-5 py-4 space-y-4">
+              <p className="text-xs text-zinc-300 leading-relaxed">
+                {phaseMeta.description}
+              </p>
 
-            <div className="rounded-xl border border-white/10 bg-black/30 p-4 space-y-2">
-              <CountdownClock
-                targetIso={settings?.phase_end_at ?? null}
-                label="Phase Countdown (Asia/Kuala_Lumpur)"
-              />
-              {settings?.phase_end_at && (
-                <p className="text-[11px] text-slate-400 pt-1">
-                  Target: {formatMytDateTime(settings.phase_end_at)}
-                </p>
-              )}
+              <div className="rounded-lg border border-white/[0.08] bg-[#0B0B0F]/70 p-3.5">
+                <CountdownClock
+                  targetIso={settings?.phase_end_at ?? null}
+                  label="Phase Countdown (Asia/Kuala_Lumpur)"
+                />
+              </div>
             </div>
 
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span className="inline-flex items-center gap-1.5">
-                <Users className="h-3.5 w-3.5 text-gold-400" />
-                Discord OAuth2 Verified
-              </span>
-              <span>
-                {settings?.auto_transition ? "Auto-Advance ON" : "Manual Control"}
-              </span>
+            {/* 2x2 Hairline Metadata Matrix */}
+            <div className="grid grid-cols-2 border-t border-white/[0.08] text-xs">
+              <div className="border-r border-b border-white/[0.08] px-4 py-2.5">
+                <div className="text-[10px] font-medium uppercase tracking-widest text-zinc-500">
+                  Timezone
+                </div>
+                <div className="mt-0.5 font-mono text-xs font-semibold text-zinc-200">
+                  MYT (UTC+8)
+                </div>
+              </div>
+              <div className="border-b border-white/[0.08] px-4 py-2.5">
+                <div className="text-[10px] font-medium uppercase tracking-widest text-zinc-500">
+                  Target Close
+                </div>
+                <div className="mt-0.5 font-mono text-[11px] font-medium text-zinc-200 truncate">
+                  {settings?.phase_end_at
+                    ? formatMytDateTime(settings.phase_end_at)
+                    : "Scheduled by Admin"}
+                </div>
+              </div>
+              <div className="border-r border-white/[0.08] px-4 py-2.5">
+                <div className="text-[10px] font-medium uppercase tracking-widest text-zinc-500">
+                  Verification
+                </div>
+                <div className="mt-0.5 inline-flex items-center gap-1.5 font-medium text-zinc-200">
+                  <Users className="h-3 w-3 text-gold-400" />
+                  Discord OAuth2
+                </div>
+              </div>
+              <div className="px-4 py-2.5">
+                <div className="text-[10px] font-medium uppercase tracking-widest text-zinc-500">
+                  Voting Gate
+                </div>
+                <div className="mt-0.5 font-mono text-xs font-medium text-zinc-200">
+                  {settings?.voting_deployed
+                    ? "Voting Deployed"
+                    : "Manual Admin Deploy"}
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
       {/* 3-Phase Event Roadmap */}
-      <section className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-white/[0.08] pb-3.5">
           <div>
-            <span className="text-xs font-bold uppercase tracking-[0.22em] text-gold-300">
+            <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-gold-300">
               3-Phase Event Flow
             </span>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-white mt-1">
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-white mt-0.5">
               Road to Ceremony Night
             </h2>
           </div>
-          <p className="text-xs text-slate-400">
-            All transitions &amp; daily 00:00 ballot resets operate in UTC+8
+          <p className="font-mono text-[11px] text-zinc-400">
+            Asia/Kuala_Lumpur (UTC+8) · Phase 2 daily reset at 00:00 MYT
           </p>
         </div>
 
@@ -287,134 +353,242 @@ export function HomeClient({
                 key={item.step}
                 href={item.href}
                 className={cn(
-                  "rounded-2xl border p-6 transition relative overflow-hidden group",
+                  "group relative flex flex-col justify-between rounded-xl border p-5 transition-all duration-200 hover:-translate-y-0.5 focus-ring",
                   isCurrent
-                    ? "glass-card-gold border-gold-400/50"
+                    ? "glass-card-gold border-gold-400/45"
                     : isCompleted
-                      ? "glass-card border-emerald-400/30 opacity-90 hover:opacity-100"
-                      : "glass-card border-white/10 opacity-80 hover:opacity-100 hover:border-white/20"
+                      ? "panel-card border-emerald-400/25 hover:border-emerald-400/45"
+                      : "panel-card hover:border-white/20"
                 )}
               >
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className={cn(
-                        "flex h-9 w-9 items-center justify-center rounded-xl border",
-                        isCurrent
-                          ? "border-gold-400/50 bg-gold-500/20 text-gold-300"
-                          : isCompleted
-                            ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
-                            : "border-white/10 bg-white/[0.04] text-slate-300"
-                      )}
-                    >
-                      <StepIcon className="h-4 w-4" />
+                <div>
+                  <div className="flex items-center justify-between mb-3.5">
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className={cn(
+                          "flex h-8 w-8 items-center justify-center rounded-lg border",
+                          isCurrent
+                            ? "border-gold-400/45 bg-gold-500/15 text-gold-300"
+                            : isCompleted
+                              ? "border-emerald-400/35 bg-emerald-500/12 text-emerald-300"
+                              : "border-white/[0.09] bg-[#171720] text-zinc-300"
+                        )}
+                      >
+                        <StepIcon className="h-4 w-4" />
+                      </div>
+                      <span className="font-mono text-[11px] font-bold tracking-wider text-zinc-400">
+                        {item.code}
+                      </span>
                     </div>
-                    <span className="font-mono text-xs font-bold tracking-wider text-gold-300">
-                      {item.code}
-                    </span>
+
+                    {isCurrent ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/40 bg-gold-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-gold-300">
+                        <span className="h-1.5 w-1.5 rounded-full bg-gold-300 animate-pulse" />
+                        Active
+                      </span>
+                    ) : isCompleted ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                        <CheckCircle2 className="h-3 w-3" />
+                        Done
+                      </span>
+                    ) : (
+                      <span className="rounded-full border border-white/[0.08] bg-[#171720] px-2 py-0.5 text-[10px] font-medium text-zinc-400">
+                        Upcoming
+                      </span>
+                    )}
                   </div>
 
-                  {isCurrent ? (
-                    <span className="rounded-full bg-gold-500/20 border border-gold-400/40 px-2.5 py-0.5 text-[10px] font-bold text-gold-300">
-                      ACTIVE
-                    </span>
-                  ) : isCompleted ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                  ) : null}
+                  <h3 className="font-display text-lg font-bold text-white group-hover:text-gold-200 transition">
+                    {item.title}
+                  </h3>
+                  <div className="text-[11px] font-semibold text-gold-300/85 mt-0.5">
+                    {item.subtitle}
+                  </div>
+                  <p className="mt-2 text-xs text-zinc-400 leading-relaxed">
+                    {item.description}
+                  </p>
                 </div>
 
-                <h3 className="font-display text-lg font-bold text-white group-hover:text-gold-200 transition">
-                  {item.title}
-                </h3>
-                <div className="text-[11px] font-semibold text-gold-300/80 mt-0.5">
-                  {item.subtitle}
+                <div className="mt-4 flex items-center gap-1 text-xs font-medium text-zinc-400 group-hover:text-gold-300 transition">
+                  <span>Open {item.title}</span>
+                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                 </div>
-                <p className="mt-2 text-xs text-slate-400 leading-relaxed">
-                  {item.description}
-                </p>
               </Link>
             );
           })}
         </div>
       </section>
 
-      {/* All 24 Categories Grouped by Tier */}
-      <section id="categories" className="space-y-10">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+      {/* All 24 Categories Directory */}
+      <section id="categories" className="space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-white/[0.08] pb-3.5">
           <div>
-            <span className="text-xs font-bold uppercase tracking-[0.22em] text-gold-300">
+            <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-gold-300">
               Official Award Lineup
             </span>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-white mt-1">
-              All 24 MYWAV 2026 Categories
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-white mt-0.5">
+              All {safeCategories.length} MYWAV 2026 Categories
             </h2>
           </div>
-          <span className="text-xs text-slate-400">
-            15 Member · 1 Duo · 8 Custom Categories
+          <span className="font-mono text-xs tabular-nums text-zinc-400">
+            Showing {filteredCategories.length} of {safeCategories.length} · 15 Member · 1 Duo · 8 Custom
           </span>
         </div>
 
-        <div className="space-y-10">
-          {TIERS.map((tier) => {
-            const meta = TIER_META[tier];
-            const TierIcon = TIER_ICONS[tier];
-            const tierCats = safeCategories.filter((c) => c.tier === tier);
+        {/* Apollo-inspired Compact Filter Toolbar */}
+        <div className="panel-toolbar flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 rounded-xl p-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { key: "ALL", label: "All Tiers" },
+                { key: "TIER_1", label: "Special (8)" },
+                { key: "TIER_2", label: "Bonsang (9)" },
+                { key: "TIER_3", label: "Daesang (7)" },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setTierFilter(tab.key)}
+                className={cn(
+                  "h-8 rounded-lg px-3 text-xs font-medium transition focus-ring",
+                  tierFilter === tab.key
+                    ? "bg-gold-500/18 text-gold-200 border border-gold-400/45"
+                    : "border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
 
-            return (
-              <div key={tier} className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-[11px] font-bold tracking-[0.18em]",
-                        meta.badgeClass
-                      )}
-                    >
-                      <TierIcon className="h-3.5 w-3.5" />
-                      {meta.label}
-                    </span>
-                    <span className="text-xs text-slate-400">
-                      {meta.subtitle}
+            <div className="hidden sm:block h-4 w-px bg-white/[0.1] mx-1" />
+
+            {(["ALL", "MEMBER", "DUO", "CUSTOM"] as const).map((type) => (
+              <button
+                key={type}
+                type="button"
+                onClick={() => setTypeFilter(type)}
+                className={cn(
+                  "h-8 rounded-lg px-2.5 text-[11px] font-semibold tracking-wide transition focus-ring",
+                  typeFilter === type
+                    ? "bg-[#222230] text-white border border-white/[0.14]"
+                    : "border border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                )}
+              >
+                {type === "ALL" ? "All Types" : type}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative w-full lg:w-64">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search 24 categories..."
+              className="h-8 w-full rounded-lg border border-white/[0.1] bg-[#0B0B0F] pl-8 pr-7 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-gold-400/60 focus:outline-none focus:ring-1 focus:ring-gold-400/40"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear category search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {filteredCategories.length === 0 ? (
+          <div className="panel-card rounded-xl p-10 text-center space-y-3">
+            <p className="text-sm text-zinc-300">
+              No categories match your current filter.
+            </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#171720] px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-[#1E1E2A] transition focus-ring"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset Filters
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {TIERS.map((tier) => {
+              const meta = TIER_META[tier];
+              const TierIcon = TIER_ICONS[tier];
+              const tierCats = filteredCategories.filter((c) => c.tier === tier);
+              if (tierCats.length === 0) return null;
+
+              return (
+                <div
+                  key={tier}
+                  className="panel-card overflow-hidden rounded-xl"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#15151E] px-4 py-3">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-[10px] font-bold tracking-[0.16em]",
+                          meta.badgeClass
+                        )}
+                      >
+                        <TierIcon className="h-3 w-3" />
+                        {meta.label}
+                      </span>
+                      <span className="hidden sm:inline text-xs text-zinc-400">
+                        {meta.subtitle}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[11px] tabular-nums text-zinc-500">
+                      {tierCats.length}{" "}
+                      {tierCats.length === 1 ? "category" : "categories"}
                     </span>
                   </div>
-                </div>
 
-                <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-                  {tierCats.map((cat) => (
-                    <div
-                      key={cat.id}
-                      className="glass-card rounded-2xl p-4 hover:border-gold-400/35 transition group"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <span className="font-mono text-xs font-bold text-slate-500 group-hover:text-gold-300 transition">
-                          #{String(cat.sort_order).padStart(2, "0")}
-                        </span>
-                        <span
-                          className={cn(
-                            "rounded-md border px-2 py-0.5 text-[10px] font-bold tracking-wider",
-                            cat.category_type === "MEMBER"
-                              ? "border-sky-400/25 bg-sky-500/10 text-sky-300"
-                              : cat.category_type === "DUO"
-                                ? "border-fuchsia-400/25 bg-fuchsia-500/10 text-fuchsia-300"
-                                : "border-amber-400/25 bg-amber-500/10 text-amber-300"
-                          )}
-                        >
-                          {cat.category_type}
-                        </span>
+                  <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {tierCats.map((cat) => (
+                      <div
+                        key={cat.id}
+                        className="group rounded-lg border border-white/[0.07] bg-[#0E0E14] p-4 transition-all duration-150 hover:border-gold-400/35 hover:bg-[#14141D]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[11px] font-bold tabular-nums text-zinc-500 group-hover:text-gold-300 transition">
+                            #{String(cat.sort_order).padStart(2, "0")}
+                          </span>
+                          <span
+                            className={cn(
+                              "rounded border px-1.5 py-0.5 text-[10px] font-semibold tracking-wider",
+                              cat.category_type === "MEMBER"
+                                ? "border-sky-400/25 bg-sky-500/10 text-sky-300"
+                                : cat.category_type === "DUO"
+                                  ? "border-fuchsia-400/25 bg-fuchsia-500/10 text-fuchsia-300"
+                                  : "border-amber-400/25 bg-amber-500/10 text-amber-300"
+                            )}
+                          >
+                            {cat.category_type}
+                          </span>
+                        </div>
+                        <h3 className="mt-2 font-display text-sm font-bold text-white group-hover:text-gold-200 transition">
+                          {cat.name}
+                        </h3>
+                        <p className="mt-1 text-xs text-zinc-400 leading-relaxed">
+                          {cat.description}
+                        </p>
                       </div>
-                      <h3 className="mt-2 font-display text-base font-bold text-white">
-                        {cat.name}
-                      </h3>
-                      <p className="mt-1 text-xs text-slate-400">
-                        {cat.description}
-                      </p>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </section>
     </div>
   );

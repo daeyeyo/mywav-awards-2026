@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { MAX_APPROVED_NOMINEES_PER_CATEGORY } from "@/lib/constants";
 import {
   createAdminSupabaseClient,
   hasSupabaseAdminEnv,
@@ -9,11 +10,37 @@ import {
   getEffectivePhase,
   getMytDateString,
   getNextMytMidnightIso,
+  isVotingDeployed,
+  isVotingLive,
 } from "@/lib/time";
 import { generateReceiptCode, upgradeDiscordAvatarUrl } from "@/lib/utils";
-import type { Category, OfficialNominee, SiteSettings } from "@/types/database";
+import type {
+  Category,
+  DailyVoteTicket,
+  OfficialNominee,
+  SiteSettings,
+} from "@/types/database";
 
 export const dynamic = "force-dynamic";
+
+function selectTop5ApprovedNominees(nominees: OfficialNominee[]): OfficialNominee[] {
+  const countByCat = new Map<number, number>();
+  const result: OfficialNominee[] = [];
+
+  for (const n of nominees) {
+    if (n.is_approved !== true || n.eligibility_status === "INELIGIBLE") {
+      continue;
+    }
+    const current = countByCat.get(n.category_id) ?? 0;
+    if (current >= MAX_APPROVED_NOMINEES_PER_CATEGORY) {
+      continue;
+    }
+    countByCat.set(n.category_id, current + 1);
+    result.push(n);
+  }
+
+  return result;
+}
 
 export async function GET() {
   const now = new Date();
@@ -37,24 +64,22 @@ export async function GET() {
     ]);
 
   const settings = settingsRow as SiteSettings | null;
+  const votingDeployed = isVotingDeployed(settings);
   const effectivePhase = getEffectivePhase(settings, now);
+  const votingLive = isVotingLive(settings, now);
 
-  // Strictly only show live percentages in Phase 3 (Voting) when enabled; NEVER in Blind Finale!
+  // Strictly only show live percentages when voting is live in Phase 3 and enabled; NEVER in Blind Finale!
   const showPercentages =
+    votingLive &&
     effectivePhase === "PHASE_3_VOTING" &&
     Boolean(settings?.show_live_percentages);
 
-  // Only reveal admin-approved nominees once Voting / Ceremony starts
-  const canViewNominees =
-    effectivePhase === "PHASE_3_VOTING" ||
-    effectivePhase === "PHASE_4_BLIND" ||
-    effectivePhase === "PHASE_5_CEREMONY" ||
-    session.isAdmin;
+  // Only reveal approved Top 5 nominees once Voting is explicitly deployed or Ceremony starts
+  const canViewNominees = votingLive || effectivePhase === "PHASE_5_CEREMONY";
 
   let enrichedNominees: OfficialNominee[] = canViewNominees
-    ? ((nominees as OfficialNominee[] | null) ?? [])
-        .filter((n) => n.is_approved !== false)
-        .map((n) => ({
+    ? selectTop5ApprovedNominees((nominees as OfficialNominee[] | null) ?? []).map(
+        (n) => ({
           ...n,
           avatar_url: n.avatar_url
             ? upgradeDiscordAvatarUrl(n.avatar_url, 512)
@@ -62,7 +87,8 @@ export async function GET() {
           secondary_avatar_url: n.secondary_avatar_url
             ? upgradeDiscordAvatarUrl(n.secondary_avatar_url, 512)
             : null,
-        }))
+        })
+      )
     : [];
 
   if (showPercentages && enrichedNominees.length > 0 && hasSupabaseAdminEnv()) {
@@ -90,11 +116,18 @@ export async function GET() {
     });
   }
 
+  let todayTicket: DailyVoteTicket | null = null;
   let todayBallot = null;
   let todayVotes: Array<{ category_id: number; nominee_id: string }> = [];
 
-  if (session.isVerifiedMember && session.discordId) {
-    const [{ data: ballot }, { data: userVotes }] = await Promise.all([
+  if (votingLive && session.isVerifiedMember && session.discordId) {
+    const [ticketRes, { data: ballot }, { data: userVotes }] = await Promise.all([
+      db
+        .from("daily_vote_tickets")
+        .select("*")
+        .eq("voter_discord_id", session.discordId)
+        .eq("vote_date", todayMyt)
+        .maybeSingle(),
       db
         .from("daily_ballots")
         .select("*")
@@ -107,6 +140,8 @@ export async function GET() {
         .eq("voter_discord_id", session.discordId)
         .eq("vote_date", todayMyt),
     ]);
+
+    todayTicket = (ticketRes.data as DailyVoteTicket | null) ?? null;
     todayBallot = ballot ?? null;
     todayVotes =
       (userVotes as Array<{ category_id: number; nominee_id: string }>) ?? [];
@@ -114,11 +149,15 @@ export async function GET() {
 
   return NextResponse.json({
     effective_phase: effectivePhase,
+    voting_deployed: votingDeployed,
+    voting_deployed_at: settings?.voting_deployed_at ?? null,
+    is_voting_live: votingLive,
     show_percentages: showPercentages,
     today_myt: todayMyt,
     next_reset_at: nextResetAt,
     categories: (categories as Category[] | null) ?? [],
     nominees: enrichedNominees,
+    today_ticket: todayTicket,
     today_ballot: todayBallot,
     today_votes: todayVotes,
   });
@@ -152,55 +191,118 @@ export async function POST(request: NextRequest) {
     .eq("id", 1)
     .maybeSingle();
 
-  const effectivePhase = getEffectivePhase(
-    settingsRow as SiteSettings | null,
-    now
-  );
-
-  if (
-    effectivePhase !== "PHASE_3_VOTING" &&
-    effectivePhase !== "PHASE_4_BLIND"
-  ) {
+  const settings = settingsRow as SiteSettings | null;
+  if (!isVotingLive(settings, now)) {
     return NextResponse.json(
-      { error: "Official voting is not currently open." },
+      {
+        error: !isVotingDeployed(settings)
+          ? "Voting has not been deployed by admins yet."
+          : "Official voting is not currently open.",
+      },
       { status: 403 }
     );
   }
 
-  const { data: existingBallot } = await db
-    .from("daily_ballots")
-    .select("*")
-    .eq("voter_discord_id", session.discordId)
-    .eq("vote_date", todayMyt)
-    .maybeSingle();
+  // Require an active, unclaimed-as-used Daily Vote Ticket for today (MYT)
+  const [{ data: ticketRow, error: ticketErr }, { data: existingBallot }] =
+    await Promise.all([
+      db
+        .from("daily_vote_tickets")
+        .select("*")
+        .eq("voter_discord_id", session.discordId)
+        .eq("vote_date", todayMyt)
+        .maybeSingle(),
+      db
+        .from("daily_ballots")
+        .select("*")
+        .eq("voter_discord_id", session.discordId)
+        .eq("vote_date", todayMyt)
+        .maybeSingle(),
+    ]);
 
-  if (existingBallot) {
+  if (
+    ticketErr &&
+    (ticketErr.code === "42P01" ||
+      ticketErr.message.includes("daily_vote_tickets"))
+  ) {
     return NextResponse.json(
       {
         error:
-          "You have already cast your official ballot for today (UTC+8). Come back after 00:00 MYT!",
+          "Database migration required: run supabase/migrations/2026_voting_lifecycle_and_tickets.sql in Supabase SQL Editor.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const ticket = ticketRow as DailyVoteTicket | null;
+  if (!ticket) {
+    return NextResponse.json(
+      {
+        error:
+          "Claim your Daily Vote Ticket for today (MYT) before casting your vote.",
+        code: "TICKET_REQUIRED",
+      },
+      { status: 403 }
+    );
+  }
+
+  if (ticket.used_at || existingBallot) {
+    return NextResponse.json(
+      {
+        error:
+          "Your Daily Vote Ticket for today (UTC+8) has already been used. Come back after 00:00 MYT!",
+        code: "TICKET_ALREADY_USED",
       },
       { status: 409 }
     );
   }
 
   const body = await request.json().catch(() => null);
-  const picksInput = body?.picks as Record<string, string> | undefined;
-  if (!picksInput || typeof picksInput !== "object") {
+  const picksInput = body?.picks;
+  if (!picksInput || typeof picksInput !== "object" || Array.isArray(picksInput)) {
     return NextResponse.json(
       { error: "Invalid ballot payload." },
       { status: 400 }
     );
   }
 
-  const entries = Object.entries(picksInput)
-    .map(([catStr, nomId]) => ({
-      category_id: Number(catStr),
-      nominee_id: String(nomId ?? "").trim(),
-    }))
-    .filter(
-      (e) => Number.isInteger(e.category_id) && e.category_id > 0 && e.nominee_id
-    );
+  const seenCategories = new Set<number>();
+  const entries: Array<{ category_id: number; nominee_id: string }> = [];
+
+  for (const [catStr, rawNomId] of Object.entries(
+    picksInput as Record<string, unknown>
+  )) {
+    const categoryId = Number(catStr);
+    if (!Number.isInteger(categoryId) || categoryId <= 0) {
+      return NextResponse.json(
+        { error: `Invalid category key "${catStr}".` },
+        { status: 400 }
+      );
+    }
+    if (typeof rawNomId !== "string") {
+      return NextResponse.json(
+        {
+          error:
+            "You can only select 1 out of 5 approved nominees per category.",
+        },
+        { status: 400 }
+      );
+    }
+    const nomineeId = rawNomId.trim();
+    if (!nomineeId) continue;
+
+    if (seenCategories.has(categoryId)) {
+      return NextResponse.json(
+        {
+          error:
+            "Only 1 nominee may be selected per category.",
+        },
+        { status: 400 }
+      );
+    }
+    seenCategories.add(categoryId);
+    entries.push({ category_id: categoryId, nominee_id: nomineeId });
+  }
 
   if (entries.length === 0) {
     return NextResponse.json(
@@ -209,34 +311,32 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const nomineeIds = entries.map((e) => e.nominee_id);
-  const { data: validNominees, error: nomErr } = await db
+  // Load approved & eligible nominees and enforce Top 5 per category
+  const { data: allOfficial, error: nomErr } = await db
     .from("official_nominees")
     .select("*")
-    .in("id", nomineeIds);
+    .order("sort_order", { ascending: true })
+    .order("nomination_count", { ascending: false });
 
   if (nomErr) {
     return NextResponse.json({ error: nomErr.message }, { status: 500 });
   }
 
-  const nomMap = new Map<string, OfficialNominee>();
-  for (const n of (validNominees as OfficialNominee[] | null) ?? []) {
-    nomMap.set(n.id, n);
+  const approvedTop5 = selectTop5ApprovedNominees(
+    (allOfficial as OfficialNominee[] | null) ?? []
+  );
+  const approvedTop5Map = new Map<string, OfficialNominee>();
+  for (const n of approvedTop5) {
+    approvedTop5Map.set(n.id, n);
   }
 
   for (const entry of entries) {
-    const nom = nomMap.get(entry.nominee_id);
+    const nom = approvedTop5Map.get(entry.nominee_id);
     if (!nom || nom.category_id !== entry.category_id) {
       return NextResponse.json(
         {
-          error: `Invalid nominee selection for category ${entry.category_id}.`,
+          error: `Selected nominee is not among the admin-approved Top 5 finalists for category ${entry.category_id}.`,
         },
-        { status: 400 }
-      );
-    }
-    if (nom.is_approved === false) {
-      return NextResponse.json(
-        { error: "One or more selected finalists have not been approved by admins." },
         { status: 400 }
       );
     }
@@ -262,16 +362,38 @@ export async function POST(request: NextRequest) {
       vote_date: todayMyt,
       categories_voted: entries.length,
       receipt_code: receiptCode,
+      ticket_id: ticket.id,
     })
     .select("*")
     .single();
 
   if (ballotErr) {
+    // Roll back votes if ballot insertion failed
+    await db
+      .from("votes")
+      .delete()
+      .eq("voter_discord_id", session.discordId)
+      .eq("vote_date", todayMyt);
     return NextResponse.json({ error: ballotErr.message }, { status: 500 });
   }
 
+  const { data: updatedTicket } = await db
+    .from("daily_vote_tickets")
+    .update({
+      used_at: now.toISOString(),
+      ballot_id: ballot.id,
+    })
+    .eq("id", ticket.id)
+    .select("*")
+    .single();
+
   return NextResponse.json({
     ballot,
+    ticket: updatedTicket ?? {
+      ...ticket,
+      used_at: now.toISOString(),
+      ballot_id: ballot.id,
+    },
     votes: entries,
     today_myt: todayMyt,
   });

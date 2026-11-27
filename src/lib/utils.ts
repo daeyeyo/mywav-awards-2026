@@ -55,6 +55,16 @@ export function generateReceiptCode(discordId: string, voteDate: string): string
 }
 
 /**
+ * Generates a daily vote ticket serial code, e.g. TKT-261126-1234-A8K9
+ */
+export function generateTicketCode(discordId: string, voteDate: string): string {
+  const cleanDate = voteDate.replace(/-/g, "").slice(2); // YYMMDD
+  const suffix = discordId.slice(-4).padStart(4, "0");
+  const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
+  return `TKT-${cleanDate}-${suffix}-${rand}`;
+}
+
+/**
  * Wraps external avatar URLs through our same-origin proxy for CORS-safe html-to-image PNG export.
  */
 export function toCorsSafeImageUrl(url?: string | null): string {

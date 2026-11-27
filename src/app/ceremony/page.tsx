@@ -1,6 +1,7 @@
 import { CeremonyHubClient } from "@/components/ceremony/CeremonyHubClient";
 import { getSessionContext } from "@/lib/auth";
 import { CATEGORIES_SEED } from "@/lib/categories-seed";
+import { MAX_APPROVED_NOMINEES_PER_CATEGORY } from "@/lib/constants";
 import {
   createAdminSupabaseClient,
   hasSupabaseAdminEnv,
@@ -9,7 +10,7 @@ import {
   createServerSupabaseClient,
   hasSupabaseEnv,
 } from "@/lib/supabase/server";
-import { getEffectivePhase } from "@/lib/time";
+import { getEffectivePhase, isVotingLive } from "@/lib/time";
 import { upgradeDiscordAvatarUrl } from "@/lib/utils";
 import type { Category, OfficialNominee, SiteSettings } from "@/types/database";
 
@@ -23,6 +24,9 @@ export default async function CeremonyPage() {
     current_phase: "PHASE_1_NOMINATION",
     phase_end_at: null,
     auto_transition: false,
+    voting_deployed: false,
+    voting_deployed_at: null,
+    voting_deployed_by: null,
     show_live_percentages: true,
     ceremony_title: "MYWAV Awards 2026",
     announcement_banner: null,
@@ -54,8 +58,7 @@ export default async function CeremonyPage() {
 
       const effectivePhase = getEffectivePhase(settings);
       const canShowFinalists =
-        effectivePhase === "PHASE_3_VOTING" ||
-        effectivePhase === "PHASE_4_BLIND" ||
+        isVotingLive(settings) ||
         effectivePhase === "PHASE_5_CEREMONY" ||
         session.isAdmin;
 
@@ -66,17 +69,27 @@ export default async function CeremonyPage() {
           .order("sort_order", { ascending: true })
           .order("nomination_count", { ascending: false });
 
-        nominees = ((nomRows as OfficialNominee[] | null) ?? [])
-          .filter((n) => n.is_approved !== false)
-          .map((n) => ({
-            ...n,
-            avatar_url: n.avatar_url
-              ? upgradeDiscordAvatarUrl(n.avatar_url, 512)
-              : null,
-            secondary_avatar_url: n.secondary_avatar_url
-              ? upgradeDiscordAvatarUrl(n.secondary_avatar_url, 512)
-              : null,
-          }));
+        const countByCat = new Map<number, number>();
+        const top5: OfficialNominee[] = [];
+        for (const n of (nomRows as OfficialNominee[] | null) ?? []) {
+          if (n.is_approved !== true || n.eligibility_status === "INELIGIBLE") {
+            continue;
+          }
+          const c = countByCat.get(n.category_id) ?? 0;
+          if (c >= MAX_APPROVED_NOMINEES_PER_CATEGORY) continue;
+          countByCat.set(n.category_id, c + 1);
+          top5.push(n);
+        }
+
+        nominees = top5.map((n) => ({
+          ...n,
+          avatar_url: n.avatar_url
+            ? upgradeDiscordAvatarUrl(n.avatar_url, 512)
+            : null,
+          secondary_avatar_url: n.secondary_avatar_url
+            ? upgradeDiscordAvatarUrl(n.secondary_avatar_url, 512)
+            : null,
+        }));
       }
     } catch {
       // Render safely if DB is uninitialized

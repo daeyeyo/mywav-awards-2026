@@ -50,6 +50,9 @@ CREATE TABLE IF NOT EXISTS public.site_settings (
   current_phase public.event_phase NOT NULL DEFAULT 'PHASE_1_NOMINATION',
   phase_end_at timestamptz NULL,
   auto_transition boolean NOT NULL DEFAULT false,
+  voting_deployed boolean NOT NULL DEFAULT false,
+  voting_deployed_at timestamptz NULL,
+  voting_deployed_by text NULL,
   show_live_percentages boolean NOT NULL DEFAULT true,
   ceremony_title text NOT NULL DEFAULT 'MYWAV Awards 2026',
   announcement_banner text NULL,
@@ -177,9 +180,63 @@ CREATE TABLE IF NOT EXISTS public.official_nominees (
   nomination_count integer NOT NULL DEFAULT 0,
   sort_order integer NOT NULL DEFAULT 0,
   is_approved boolean NOT NULL DEFAULT false,
+  eligibility_status text NOT NULL DEFAULT 'ELIGIBLE'
+    CHECK (eligibility_status IN ('ELIGIBLE', 'INELIGIBLE')),
+  eligibility_note text NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE OR REPLACE FUNCTION public.enforce_official_nominee_rules()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+  approved_count integer;
+BEGIN
+  IF NEW.eligibility_status = 'INELIGIBLE' THEN
+    NEW.is_approved := false;
+  END IF;
+
+  IF NEW.is_approved = true THEN
+    SELECT count(*) INTO approved_count
+    FROM public.official_nominees
+    WHERE category_id = NEW.category_id
+      AND is_approved = true
+      AND id IS DISTINCT FROM NEW.id;
+
+    IF approved_count >= 5 THEN
+      RAISE EXCEPTION 'Maximum 5 approved nominees allowed per category.'
+        USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_enforce_official_nominee_rules ON public.official_nominees;
+CREATE TRIGGER trg_enforce_official_nominee_rules
+  BEFORE INSERT OR UPDATE ON public.official_nominees
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_official_nominee_rules();
+
+-- Admin Nomination Reviews (per-candidate eligibility tracking)
+CREATE TABLE IF NOT EXISTS public.nomination_reviews (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  category_id integer NOT NULL REFERENCES public.categories(id) ON DELETE CASCADE,
+  candidate_key text NOT NULL,
+  eligibility_status text NOT NULL DEFAULT 'ELIGIBLE'
+    CHECK (eligibility_status IN ('ELIGIBLE', 'INELIGIBLE')),
+  eligibility_note text NULL,
+  reviewed_by text NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_nomination_review_candidate UNIQUE (category_id, candidate_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_nomination_reviews_category
+  ON public.nomination_reviews (category_id);
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_official_nominees_member
   ON public.official_nominees (category_id, target_discord_id)
@@ -214,9 +271,33 @@ CREATE TABLE IF NOT EXISTS public.daily_ballots (
   vote_date date NOT NULL DEFAULT (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date,
   categories_voted integer NOT NULL DEFAULT 0,
   receipt_code text NOT NULL,
+  ticket_id uuid NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT uq_daily_ballot_per_day UNIQUE (voter_discord_id, vote_date)
 );
+
+-- Daily Vote Tickets (1 per verified user per MYT day, active only while voting is deployed & open)
+CREATE TABLE IF NOT EXISTS public.daily_vote_tickets (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  voter_discord_id text NOT NULL REFERENCES public.server_members(discord_id) ON DELETE CASCADE,
+  vote_date date NOT NULL DEFAULT (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date,
+  ticket_code text NOT NULL,
+  claimed_at timestamptz NOT NULL DEFAULT now(),
+  used_at timestamptz NULL,
+  ballot_id uuid NULL REFERENCES public.daily_ballots(id) ON DELETE SET NULL,
+  CONSTRAINT uq_daily_vote_ticket_per_day UNIQUE (voter_discord_id, vote_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_daily_vote_tickets_voter_date
+  ON public.daily_vote_tickets (voter_discord_id, vote_date);
+
+DO $$ BEGIN
+  ALTER TABLE public.daily_ballots
+    ADD CONSTRAINT fk_daily_ballots_ticket
+    FOREIGN KEY (ticket_id) REFERENCES public.daily_vote_tickets(id) ON DELETE SET NULL;
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END $$;
 
 -- ----------------------------------------------------------------------------
 -- 3. UPDATED_AT TRIGGERS
@@ -245,6 +326,11 @@ CREATE TRIGGER trg_nominations_updated_at
 DROP TRIGGER IF EXISTS trg_official_nominees_updated_at ON public.official_nominees;
 CREATE TRIGGER trg_official_nominees_updated_at
   BEFORE UPDATE ON public.official_nominees
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_nomination_reviews_updated_at ON public.nomination_reviews;
+CREATE TRIGGER trg_nomination_reviews_updated_at
+  BEFORE UPDATE ON public.nomination_reviews
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ----------------------------------------------------------------------------
@@ -288,7 +374,7 @@ AS $$
 DECLARE
   s record;
 BEGIN
-  SELECT current_phase, phase_end_at, auto_transition
+  SELECT current_phase, phase_end_at, auto_transition, voting_deployed
   INTO s
   FROM public.site_settings
   WHERE id = 1;
@@ -297,10 +383,15 @@ BEGIN
     RETURN 'PHASE_1_NOMINATION';
   END IF;
 
+  IF s.current_phase IN ('PHASE_3_VOTING', 'PHASE_4_BLIND')
+     AND NOT COALESCE(s.voting_deployed, false) THEN
+    RETURN 'PHASE_2_SHORTLISTING';
+  END IF;
+
   IF s.auto_transition AND s.phase_end_at IS NOT NULL AND now() >= s.phase_end_at THEN
     RETURN CASE s.current_phase
       WHEN 'PHASE_1_NOMINATION' THEN 'PHASE_2_SHORTLISTING'::public.event_phase
-      WHEN 'PHASE_2_SHORTLISTING' THEN 'PHASE_3_VOTING'::public.event_phase
+      WHEN 'PHASE_2_SHORTLISTING' THEN 'PHASE_2_SHORTLISTING'::public.event_phase
       WHEN 'PHASE_3_VOTING' THEN 'PHASE_4_BLIND'::public.event_phase
       WHEN 'PHASE_4_BLIND' THEN 'PHASE_5_CEREMONY'::public.event_phase
       ELSE 'PHASE_5_CEREMONY'::public.event_phase
@@ -311,6 +402,20 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.is_voting_live()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT COALESCE(
+    (SELECT voting_deployed FROM public.site_settings WHERE id = 1),
+    false
+  )
+  AND public.effective_event_phase() IN ('PHASE_3_VOTING', 'PHASE_4_BLIND');
+$$;
+
 -- ----------------------------------------------------------------------------
 -- 5. ENABLE ROW LEVEL SECURITY & POLICIES
 -- ----------------------------------------------------------------------------
@@ -319,8 +424,10 @@ ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.server_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.nominations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.official_nominees ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.nomination_reviews ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.votes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.daily_ballots ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.daily_vote_tickets ENABLE ROW LEVEL SECURITY;
 
 -- site_settings: public read-only (mutations via Service Role in Admin API)
 DROP POLICY IF EXISTS "site_settings_public_read" ON public.site_settings;
@@ -397,17 +504,59 @@ CREATE POLICY "nominations_delete_own_phase1"
     AND public.effective_event_phase() = 'PHASE_1_NOMINATION'
   );
 
--- official_nominees: public read ONLY once Voting/Blind/Ceremony starts AND nominee is admin-approved
+-- official_nominees: public read ONLY once Voting is deployed/Ceremony starts AND nominee is eligible + admin-approved
 DROP POLICY IF EXISTS "official_nominees_public_read_live_phases" ON public.official_nominees;
 CREATE POLICY "official_nominees_public_read_live_phases"
   ON public.official_nominees FOR SELECT
   TO anon, authenticated
   USING (
     is_approved = true
-    AND public.effective_event_phase() IN ('PHASE_3_VOTING', 'PHASE_4_BLIND', 'PHASE_5_CEREMONY')
+    AND eligibility_status = 'ELIGIBLE'
+    AND (
+      public.is_voting_live()
+      OR public.effective_event_phase() = 'PHASE_5_CEREMONY'
+    )
   );
 
--- votes: verified members can read ONLY their own votes & insert ONLY on today (UTC+8) during Phase 3/4
+-- daily_vote_tickets: verified members can read/claim ONLY their own daily ticket when voting is live
+DROP POLICY IF EXISTS "daily_vote_tickets_select_own" ON public.daily_vote_tickets;
+CREATE POLICY "daily_vote_tickets_select_own"
+  ON public.daily_vote_tickets FOR SELECT
+  TO authenticated
+  USING (
+    public.is_verified_member()
+    AND voter_discord_id = public.auth_discord_id()
+  );
+
+DROP POLICY IF EXISTS "daily_vote_tickets_insert_own_when_voting_live" ON public.daily_vote_tickets;
+CREATE POLICY "daily_vote_tickets_insert_own_when_voting_live"
+  ON public.daily_vote_tickets FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    public.is_verified_member()
+    AND voter_discord_id = public.auth_discord_id()
+    AND public.is_voting_live()
+    AND vote_date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date
+  );
+
+DROP POLICY IF EXISTS "daily_vote_tickets_update_own_when_voting_live" ON public.daily_vote_tickets;
+CREATE POLICY "daily_vote_tickets_update_own_when_voting_live"
+  ON public.daily_vote_tickets FOR UPDATE
+  TO authenticated
+  USING (
+    public.is_verified_member()
+    AND voter_discord_id = public.auth_discord_id()
+    AND public.is_voting_live()
+    AND vote_date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date
+  )
+  WITH CHECK (
+    public.is_verified_member()
+    AND voter_discord_id = public.auth_discord_id()
+    AND public.is_voting_live()
+    AND vote_date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date
+  );
+
+-- votes: verified members can read ONLY their own votes & insert ONLY on today (UTC+8) when voting is live and ticket is claimed
 DROP POLICY IF EXISTS "votes_select_own" ON public.votes;
 CREATE POLICY "votes_select_own"
   ON public.votes FOR SELECT
@@ -424,11 +573,26 @@ CREATE POLICY "votes_insert_own_voting_phases"
   WITH CHECK (
     public.is_verified_member()
     AND voter_discord_id = public.auth_discord_id()
-    AND public.effective_event_phase() IN ('PHASE_3_VOTING', 'PHASE_4_BLIND')
+    AND public.is_voting_live()
     AND vote_date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date
+    AND EXISTS (
+      SELECT 1
+      FROM public.official_nominees n
+      WHERE n.id = votes.nominee_id
+        AND n.category_id = votes.category_id
+        AND n.is_approved = true
+        AND n.eligibility_status = 'ELIGIBLE'
+    )
+    AND EXISTS (
+      SELECT 1
+      FROM public.daily_vote_tickets t
+      WHERE t.voter_discord_id = public.auth_discord_id()
+        AND t.vote_date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date
+        AND t.used_at IS NULL
+    )
   );
 
--- daily_ballots: verified members can read/insert ONLY their own ballot records
+-- daily_ballots: verified members can read/insert ONLY their own ballot records when voting is live and ticket is claimed
 DROP POLICY IF EXISTS "daily_ballots_select_own" ON public.daily_ballots;
 CREATE POLICY "daily_ballots_select_own"
   ON public.daily_ballots FOR SELECT
@@ -445,6 +609,12 @@ CREATE POLICY "daily_ballots_insert_own_voting_phases"
   WITH CHECK (
     public.is_verified_member()
     AND voter_discord_id = public.auth_discord_id()
-    AND public.effective_event_phase() IN ('PHASE_3_VOTING', 'PHASE_4_BLIND')
+    AND public.is_voting_live()
     AND vote_date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date
+    AND EXISTS (
+      SELECT 1
+      FROM public.daily_vote_tickets t
+      WHERE t.voter_discord_id = public.auth_discord_id()
+        AND t.vote_date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date
+    )
   );

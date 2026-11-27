@@ -25,7 +25,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#09090E",
+  themeColor: "#0B0B0F",
 };
 
 export const dynamic = "force-dynamic";
@@ -42,6 +42,9 @@ export default async function RootLayout({
     current_phase: "PHASE_1_NOMINATION",
     phase_end_at: null,
     auto_transition: false,
+    voting_deployed: false,
+    voting_deployed_at: null,
+    voting_deployed_by: null,
     show_live_percentages: true,
     ceremony_title: "MYWAV Awards 2026",
     announcement_banner: null,
@@ -77,10 +80,10 @@ export default async function RootLayout({
         />
         <link
           rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+          href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
         />
       </head>
-      <body className="font-sans antialiased bg-obsidian text-slate-100 selection:bg-gold-500/30 selection:text-gold-200">
+      <body className="font-sans antialiased bg-obsidian text-zinc-100 selection:bg-gold-500/25 selection:text-gold-200">
         <StarlightBackground />
         <div className="relative z-10 flex min-h-screen flex-col">
           <Header

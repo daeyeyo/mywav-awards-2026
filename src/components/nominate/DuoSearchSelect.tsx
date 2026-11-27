@@ -32,7 +32,7 @@ export function DuoSearchSelect({
     <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <label className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
             Member 1
           </label>
           <MemberSearchSelect
@@ -44,7 +44,7 @@ export function DuoSearchSelect({
           />
         </div>
         <div className="space-y-1.5">
-          <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <label className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
             Member 2
           </label>
           <MemberSearchSelect

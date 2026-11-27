@@ -1,5 +1,7 @@
 import type { CategoryTier, CategoryType, EventPhase } from "@/types/database";
 
+export const MAX_APPROVED_NOMINEES_PER_CATEGORY = 5;
+
 export const MAX_NOMINATIONS_BY_TYPE: Record<CategoryType, number> = {
   MEMBER: 3,
   DUO: 2,
@@ -25,23 +27,23 @@ export const PHASE_META: Record<
     label: "Phase 1 · Nominates",
     shortLabel: "Nominates Open",
     description:
-      "Members submit up to 3 nominees per category (2 for Duo) with equal weight — editable anytime during Phase 1.",
-    accentClass: "text-emerald-300 border-emerald-400/30 bg-emerald-500/10",
+      "Editable anytime until Phase 1 closes (no daily reset). Submit up to 3 equal-weight picks per category (2 normalized pairs for Duo).",
+    accentClass: "text-emerald-300 border-emerald-400/30 bg-emerald-500/12",
   },
   PHASE_2_SHORTLISTING: {
     code: "01",
-    label: "Phase 1 · Nominates (Admin Review)",
-    shortLabel: "Admin Review",
+    label: "Phase 1 · Nomination Review",
+    shortLabel: "Nomination Review",
     description:
-      "Nominations are locked while admins tally member votes, merge custom entries, and approve finalists.",
-    accentClass: "text-amber-300 border-amber-400/30 bg-amber-500/10",
+      "Nominations are closed while admins review nominee eligibility and approve the final Top 5 nominees per category before deploying Voting.",
+    accentClass: "text-amber-300 border-amber-400/30 bg-amber-500/12",
   },
   PHASE_3_VOTING: {
     code: "02",
     label: "Phase 2 · Voting",
     shortLabel: "Voting Open",
     description:
-      "Public voting is open on admin-approved finalists! Cast 1 full ballot daily (resets 00:00 MYT).",
+      "Voting is live on admin-approved Top 5 finalists! Claim 1 Daily Vote Ticket per day (resets 00:00 MYT) and pick 1 of 5 nominees per category.",
     accentClass: "text-gold-300 border-gold-400/40 bg-gold-500/15",
   },
   PHASE_4_BLIND: {
@@ -49,16 +51,16 @@ export const PHASE_META: Record<
     label: "Phase 2 · Voting (Blind Finale)",
     shortLabel: "Blind Voting",
     description:
-      "Final stretch of Phase 2 Voting! Live percentage bars are hidden to build suspense before Ceremony Night.",
-    accentClass: "text-fuchsia-300 border-fuchsia-400/30 bg-fuchsia-500/10",
+      "Final stretch of Phase 2 Voting! Claim your Daily Vote Ticket (resets 00:00 MYT) and pick 1 of 5 finalists per category while live % bars stay hidden.",
+    accentClass: "text-fuchsia-300 border-fuchsia-400/30 bg-fuchsia-500/12",
   },
   PHASE_5_CEREMONY: {
     code: "03",
     label: "Phase 3 · The Ceremony",
     shortLabel: "The Ceremony",
     description:
-      "Voting is closed! Join the Malaysian WAV Community Discord Stage as winners are crowned live.",
-    accentClass: "text-sky-300 border-sky-400/30 bg-sky-500/10",
+      "Voting is closed! Join the Malaysian WAV Community Discord VC / Stage as winners are crowned live.",
+    accentClass: "text-sky-300 border-sky-400/30 bg-sky-500/12",
   },
 };
 
@@ -76,27 +78,27 @@ export const THREE_PHASE_ROADMAP: SimplePhaseRoadmapItem[] = [
     step: 1,
     code: "PHASE 01",
     title: "Nominates",
-    subtitle: "Submissions & Admin Shortlist",
+    subtitle: "Editable Anytime · No Daily Reset",
     description:
-      "Verified Malaysian WAV members nominate across 24 categories; admins review, merge duplicates, and approve top finalists.",
+      "Verified Malaysian WAV members submit up to 3 equal-weight picks per category (up to 2 normalized pairs for Duo), editable anytime until Phase 1 closes.",
     href: "/nominate",
   },
   {
     step: 2,
     code: "PHASE 02",
     title: "Voting",
-    subtitle: "Daily Official Ballots",
+    subtitle: "Daily Vote Ticket · Reset at 00:00 MYT",
     description:
-      "Members vote daily (resets 00:00 MYT) on admin-approved top candidates and download their official VIP ballot receipt.",
+      "Once admins deploy the Top 5 finalists per category, claim 1 Daily Vote Ticket per day (resets 00:00 MYT) and vote 1 out of 5 per category.",
     href: "/vote",
   },
   {
     step: 3,
     code: "PHASE 03",
     title: "The Ceremony",
-    subtitle: "Live Award Reveal & Celebration",
+    subtitle: "Live VC / Stage Celebration",
     description:
-      "Voting closes and all winners are revealed live on the MYWAV Discord VC / Stage with dramatic drumrolls and confetti.",
+      "Ballots are sealed and all 24 winners are revealed live on the Malaysian WAV Community Discord VC / Stage.",
     href: "/ceremony",
   },
 ];
@@ -128,25 +130,22 @@ export const TIER_META: Record<
     label: "TIER 1 · SPECIAL & COMMUNITY AWARDS",
     shortName: "Special",
     subtitle: "8 Community & Culture Honors",
-    badgeClass:
-      "border-slate-300/30 bg-slate-200/10 text-slate-200",
-    glowClass: "from-slate-200/20 via-slate-400/5 to-transparent",
+    badgeClass: "border-zinc-400/25 bg-zinc-400/10 text-zinc-200",
+    glowClass: "from-zinc-200/15 via-zinc-400/5 to-transparent",
   },
   TIER_2: {
     label: "TIER 2 · MYWAV BONSANG AWARDS",
     shortName: "Bonsang",
     subtitle: "9 Bots, Games, Events & Gaming Honors",
-    badgeClass:
-      "border-sky-300/30 bg-sky-400/10 text-sky-200",
-    glowClass: "from-sky-300/20 via-indigo-400/5 to-transparent",
+    badgeClass: "border-sky-400/30 bg-sky-500/10 text-sky-200",
+    glowClass: "from-sky-300/15 via-indigo-400/5 to-transparent",
   },
   TIER_3: {
     label: "TIER 3 · MYWAV DAESANG AWARDS",
     shortName: "Daesang",
     subtitle: "7 Grand Honors of MYWAV 2026",
-    badgeClass:
-      "border-gold-400/40 bg-gold-500/15 text-gold-300",
-    glowClass: "from-gold-400/25 via-amber-500/5 to-transparent",
+    badgeClass: "border-gold-400/40 bg-gold-500/15 text-gold-300",
+    glowClass: "from-gold-400/20 via-amber-500/5 to-transparent",
   },
 };
 

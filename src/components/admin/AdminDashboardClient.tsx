@@ -3,12 +3,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
+  Ban,
   Check,
   CheckCircle2,
   Clock,
   Download,
+  ExternalLink,
   GitMerge,
   Loader2,
+  PauseCircle,
   Plus,
   Radio,
   RefreshCw,
@@ -21,9 +25,13 @@ import {
   Upload,
   Users,
 } from "lucide-react";
-import { PHASE_META } from "@/lib/constants";
+import {
+  MAX_APPROVED_NOMINEES_PER_CATEGORY,
+  PHASE_META,
+} from "@/lib/constants";
 import {
   PHASE_SEQUENCE,
+  formatMytDateTime,
   fromMytDatetimeLocalValue,
   toMytDatetimeLocalValue,
 } from "@/lib/time";
@@ -31,6 +39,7 @@ import { MemberAvatar } from "@/components/MemberAvatar";
 import { cn } from "@/lib/utils";
 import type {
   Category,
+  EligibilityStatus,
   EventPhase,
   OfficialNominee,
   SiteSettings,
@@ -50,6 +59,8 @@ interface MemberTallyItem {
   count: number;
   reasons: string[];
   already_promoted: boolean;
+  eligibility_status: EligibilityStatus;
+  eligibility_note: string | null;
 }
 
 interface CustomTallyItem {
@@ -58,6 +69,17 @@ interface CustomTallyItem {
   count: number;
   reasons: string[];
   cluster_id: number;
+  eligibility_status: EligibilityStatus;
+  eligibility_note: string | null;
+}
+
+interface DeployReadiness {
+  total_categories: number;
+  categories_with_five: number;
+  categories_partial: number;
+  categories_empty: number;
+  total_approved: number;
+  incomplete_category_names: string[];
 }
 
 interface AdminDashboardClientProps {
@@ -65,6 +87,7 @@ interface AdminDashboardClientProps {
 }
 
 type AdminTab = "TALLY" | "MERGE" | "POLISH";
+type PolishFilter = "ALL" | "NEEDS_TOP_5" | "READY" | "HAS_INELIGIBLE";
 
 export function AdminDashboardClient({
   initialSettings,
@@ -79,12 +102,15 @@ export function AdminDashboardClient({
   const [uploadingJson, setUploadingJson] = useState(false);
 
   const [activeTab, setActiveTab] = useState<AdminTab>("TALLY");
+  const [polishFilter, setPolishFilter] = useState<PolishFilter>("ALL");
   const [loadingMod, setLoadingMod] = useState(true);
+  const [migrationNeeded, setMigrationNeeded] = useState(false);
   const [stats, setStats] = useState({
     total_members: 0,
     total_nominations: 0,
     total_official_nominees: 0,
     total_votes: 0,
+    today_tickets_claimed: 0,
   });
   const [categories, setCategories] = useState<Category[]>([]);
   const [memberTallies, setMemberTallies] = useState<
@@ -118,9 +144,22 @@ export function AdminDashboardClient({
       }
     >
   >({});
+  const [candidateNotes, setCandidateNotes] = useState<Record<string, string>>(
+    {}
+  );
+  const [nomineeNotes, setNomineeNotes] = useState<Record<string, string>>({});
+  const [busyEligibilityKey, setBusyEligibilityKey] = useState<string | null>(
+    null
+  );
   const [savingNomineeId, setSavingNomineeId] = useState<string | null>(null);
   const [approvingCatId, setApprovingCatId] = useState<number | null>(null);
+  const [approvingAllTop5, setApprovingAllTop5] = useState(false);
   const [openingVoting, setOpeningVoting] = useState(false);
+  const [deployConfirm, setDeployConfirm] = useState<{
+    error: string;
+    readiness: DeployReadiness;
+  } | null>(null);
+
   const [manualCatId, setManualCatId] = useState<number>(9);
   const [manualTitle, setManualTitle] = useState("");
   const [manualSubtitle, setManualSubtitle] = useState("");
@@ -140,15 +179,47 @@ export function AdminDashboardClient({
       const res = await fetch("/api/admin/moderation");
       if (!res.ok) return;
       const data = await res.json();
-      setStats(data.stats);
+      setStats({
+        total_members: data.stats?.total_members ?? 0,
+        total_nominations: data.stats?.total_nominations ?? 0,
+        total_official_nominees: data.stats?.total_official_nominees ?? 0,
+        total_votes: data.stats?.total_votes ?? 0,
+        today_tickets_claimed: data.stats?.today_tickets_claimed ?? 0,
+      });
+      setMigrationNeeded(Boolean(data.migration_needed));
       const cats = (data.categories ?? []) as Category[];
       setCategories(cats);
-      setMemberTallies(data.member_tallies ?? {});
-      setCustomTallies(data.custom_tallies ?? {});
+      const mTallies = (data.member_tallies ?? {}) as Record<
+        number,
+        MemberTallyItem[]
+      >;
+      const cTallies = (data.custom_tallies ?? {}) as Record<
+        number,
+        CustomTallyItem[]
+      >;
+      setMemberTallies(mTallies);
+      setCustomTallies(cTallies);
+
+      const nextCandidateNotes: Record<string, string> = {};
+      for (const [catIdStr, list] of Object.entries(mTallies)) {
+        for (const item of list) {
+          nextCandidateNotes[`${catIdStr}:${item.key}`] =
+            item.eligibility_note ?? "";
+        }
+      }
+      for (const [catIdStr, list] of Object.entries(cTallies)) {
+        for (const item of list) {
+          nextCandidateNotes[`${catIdStr}:${item.custom_normalized}`] =
+            item.eligibility_note ?? "";
+        }
+      }
+      setCandidateNotes(nextCandidateNotes);
+
       const offList = (data.official_nominees ?? []) as OfficialNominee[];
       setOfficialNominees(offList);
 
       const drafts: typeof polishDrafts = {};
+      const nextNomNotes: Record<string, string> = {};
       for (const n of offList) {
         drafts[n.id] = {
           display_name: n.display_name,
@@ -157,8 +228,10 @@ export function AdminDashboardClient({
           campaign_quote: n.campaign_quote ?? "",
           sort_order: n.sort_order,
         };
+        nextNomNotes[n.id] = n.eligibility_note ?? "";
       }
       setPolishDrafts(drafts);
+      setNomineeNotes(nextNomNotes);
 
       const firstCustom = cats.find((c) => c.category_type === "CUSTOM");
       if (firstCustom) {
@@ -182,23 +255,50 @@ export function AdminDashboardClient({
   };
 
   const approvalSummary = useMemo(() => {
-    const approved = officialNominees.filter(
-      (n) => n.is_approved === true
-    ).length;
-    const pending = officialNominees.filter(
-      (n) => n.is_approved === false
-    ).length;
-    const unmigrated = officialNominees.some(
-      (n) => typeof n.is_approved === "undefined"
-    );
-    const categoriesReady = new Set(
-      officialNominees
-        .filter((n) => n.is_approved !== false)
-        .map((n) => n.category_id)
-    ).size;
+    let approved = 0;
+    let eligiblePending = 0;
+    let ineligible = 0;
+    const approvedCountByCat = new Map<number, number>();
 
-    return { approved, pending, unmigrated, categoriesReady };
-  }, [officialNominees]);
+    for (const n of officialNominees) {
+      if (n.eligibility_status === "INELIGIBLE") {
+        ineligible++;
+      } else if (n.is_approved === true) {
+        approved++;
+        approvedCountByCat.set(
+          n.category_id,
+          (approvedCountByCat.get(n.category_id) ?? 0) + 1
+        );
+      } else {
+        eligiblePending++;
+      }
+    }
+
+    let categoriesWithFive = 0;
+    let categoriesPartial = 0;
+    let categoriesEmpty = 0;
+
+    for (const cat of categories) {
+      const count = approvedCountByCat.get(cat.id) ?? 0;
+      if (count >= MAX_APPROVED_NOMINEES_PER_CATEGORY) {
+        categoriesWithFive++;
+      } else if (count > 0) {
+        categoriesPartial++;
+      } else {
+        categoriesEmpty++;
+      }
+    }
+
+    return {
+      approved,
+      eligiblePending,
+      ineligible,
+      categoriesWithFive,
+      categoriesPartial,
+      categoriesEmpty,
+      categoriesReady: categoriesWithFive + categoriesPartial,
+    };
+  }, [officialNominees, categories]);
 
   const officialByCatAndKey = useMemo(() => {
     const map = new Map<string, OfficialNominee>();
@@ -327,6 +427,75 @@ export function AdminDashboardClient({
     URL.revokeObjectURL(url);
   };
 
+  const handleSetCandidateEligibility = async (
+    categoryId: number,
+    candidateKey: string,
+    nextStatus: EligibilityStatus
+  ) => {
+    const mapKey = `${categoryId}:${candidateKey}`;
+    setBusyEligibilityKey(mapKey);
+    try {
+      const res = await fetch("/api/admin/eligibility", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          target: "candidate",
+          category_id: categoryId,
+          candidate_key: candidateKey,
+          eligibility_status: nextStatus,
+          eligibility_note: candidateNotes[mapKey] ?? "",
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify("err", json.error || "Failed to update candidate eligibility.");
+      } else {
+        notify(
+          "ok",
+          nextStatus === "INELIGIBLE"
+            ? "Candidate marked Ineligible (excluded from Top 5 promotion & voting)."
+            : "Candidate marked Eligible."
+        );
+        await loadModeration();
+      }
+    } finally {
+      setBusyEligibilityKey(null);
+    }
+  };
+
+  const handleSetNomineeEligibility = async (
+    nomineeId: string,
+    nextStatus: EligibilityStatus
+  ) => {
+    setSavingNomineeId(nomineeId);
+    try {
+      const res = await fetch("/api/admin/eligibility", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          target: "nominee",
+          nominee_id: nomineeId,
+          eligibility_status: nextStatus,
+          eligibility_note: nomineeNotes[nomineeId] ?? "",
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify("err", json.error || "Failed to update nominee eligibility.");
+      } else {
+        notify(
+          "ok",
+          nextStatus === "INELIGIBLE"
+            ? "Nominee marked Ineligible and removed from Top 5 approval."
+            : "Nominee marked Eligible."
+        );
+        await loadModeration();
+      }
+    } finally {
+      setSavingNomineeId(null);
+    }
+  };
+
   const handlePromoteCategory = async (categoryId: number) => {
     setPromotingKey(`cat-${categoryId}`);
     try {
@@ -341,7 +510,7 @@ export function AdminDashboardClient({
       } else {
         notify(
           "ok",
-          `Promoted top ${json.promoted_count} candidates as Pending Approval. Review & approve them in Tab 3 before opening Voting.`
+          `Promoted Top ${json.promoted_count} eligible candidates (skipped ${json.skipped_ineligible ?? 0} ineligible). Select & approve final Top 5 in Tab 3.`
         );
         await loadModeration();
       }
@@ -364,7 +533,7 @@ export function AdminDashboardClient({
       } else {
         notify(
           "ok",
-          `Promoted ${json.promoted_count} finalists across ${json.categories_processed} Member & Duo categories as Pending Approval.`
+          `Promoted ${json.promoted_count} eligible finalists across ${json.categories_processed} Member & Duo categories (skipped ${json.skipped_ineligible ?? 0} ineligible).`
         );
         await loadModeration();
       }
@@ -398,7 +567,7 @@ export function AdminDashboardClient({
       } else {
         notify(
           "ok",
-          `Merged ${json.merged_rows} nominations into "${mergeTitle.trim()}" (${json.total_count} total) — queued for Admin Approval in Tab 3!`
+          `Merged ${json.merged_rows} nominations into "${mergeTitle.trim()}" (${json.total_count} total) — queued for Top 5 Approval in Tab 3!`
         );
         setSelectedRawKeys([]);
         setMergeTitle("");
@@ -433,8 +602,8 @@ export function AdminDashboardClient({
         notify(
           "ok",
           nextApproved
-            ? "Finalist approved for Phase 2 Voting!"
-            : "Finalist moved back to Pending Approval."
+            ? "Finalist approved into category Top 5!"
+            : "Finalist removed from Top 5 approval."
         );
         await loadModeration();
       }
@@ -465,8 +634,8 @@ export function AdminDashboardClient({
         notify(
           "ok",
           isApproved
-            ? `Approved ${json.updated_count} finalists in category!`
-            : `Marked ${json.updated_count} finalists as pending.`
+            ? `Approved Top ${json.updated_count} eligible finalists in category!`
+            : `Unapproved ${json.updated_count} finalists in category.`
         );
         await loadModeration();
       }
@@ -475,27 +644,83 @@ export function AdminDashboardClient({
     }
   };
 
-  const handleApproveAndOpenVoting = async (approvePending: boolean) => {
+  const handleApproveTop5All = async () => {
+    setApprovingAllTop5(true);
+    try {
+      const res = await fetch("/api/admin/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "approve_top_5_all" }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify("err", json.error || "Failed to approve Top 5 across categories.");
+      } else {
+        notify(
+          "ok",
+          `Approved ${json.approved_count} eligible Top 5 finalists across ${json.categories_ready} categories.`
+        );
+        await loadModeration();
+      }
+    } finally {
+      setApprovingAllTop5(false);
+    }
+  };
+
+  const handleDeployVoting = async (allowPartial = false) => {
     setOpeningVoting(true);
     try {
       const res = await fetch("/api/admin/approve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "approve_all_and_open_voting",
-          approve_pending: approvePending,
+          action: "deploy_voting",
+          allow_partial: allowPartial,
           phase_end_at: fromMytDatetimeLocalValue(phaseEndInput),
           show_live_percentages: settings.show_live_percentages,
         }),
       });
       const json = await res.json();
       if (!res.ok) {
-        notify("err", json.error || "Could not open Phase 2 Voting.");
+        if (json.requires_confirmation && json.readiness) {
+          setDeployConfirm({
+            error: json.error,
+            readiness: json.readiness as DeployReadiness,
+          });
+        } else {
+          notify("err", json.error || "Could not deploy Voting.");
+        }
       } else {
+        setDeployConfirm(null);
         setSettings(json.settings);
         notify(
           "ok",
-          `Phase 2 · Voting is now LIVE with ${json.approved_count} admin-approved finalists!`
+          `Voting is now DEPLOYED & LIVE with ${json.approved_count} admin-approved finalists (${json.categories_with_five}/${json.total_categories} categories with full Top 5)!`
+        );
+        await loadModeration();
+      }
+    } finally {
+      setOpeningVoting(false);
+    }
+  };
+
+  const handleUndeployVoting = async () => {
+    setOpeningVoting(true);
+    try {
+      const res = await fetch("/api/admin/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "undeploy_voting" }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify("err", json.error || "Could not pause Voting.");
+      } else {
+        setSettings(json.settings);
+        setDeployConfirm(null);
+        notify(
+          "ok",
+          "Voting paused and returned to Nomination Review. /vote now shows Voting Coming Soon."
         );
         await loadModeration();
       }
@@ -556,7 +781,6 @@ export function AdminDashboardClient({
           subtitle: manualSubtitle.trim() || null,
           avatar_url: manualAvatar.trim() || null,
           campaign_quote: manualQuote.trim() || null,
-          is_approved: false,
         }),
       });
       const json = await res.json();
@@ -565,7 +789,7 @@ export function AdminDashboardClient({
       } else {
         notify(
           "ok",
-          `Added "${manualTitle.trim()}" as Pending Approval.`
+          `Added "${manualTitle.trim()}" as Eligible · Pending Top 5 Approval.`
         );
         setManualTitle("");
         setManualSubtitle("");
@@ -583,24 +807,25 @@ export function AdminDashboardClient({
   );
   const customCats = categories.filter((c) => c.category_type === "CUSTOM");
   const currentCustomItems = customTallies[selectedCustomCatId] ?? [];
+  const votingDeployed = settings.voting_deployed === true;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 space-y-8">
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:py-10 space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
         <div>
-          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.22em] text-gold-300">
+          <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-gold-300">
             <ShieldCheck className="h-4 w-4" />
             MYWAV Awards 2026 · Control Center
           </div>
-          <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-white mt-1">
-            Admin Moderation &amp; Approval Gate
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-white mt-1">
+            Admin Eligibility Review &amp; Voting Deployment
           </h1>
         </div>
         <div className="flex items-center gap-2.5">
           <Link
             href="/live"
-            className="inline-flex items-center gap-2 rounded-xl border border-gold-400/40 bg-gold-500/15 px-4 py-2.5 text-xs font-bold text-gold-300 hover:bg-gold-500/25 transition"
+            className="inline-flex items-center gap-2 rounded-lg border border-gold-400/40 bg-gold-500/15 px-4 py-2 text-xs font-bold text-gold-300 hover:bg-gold-500/25 transition focus-ring"
           >
             <Radio className="h-4 w-4" />
             Open /live Presenter Stage
@@ -608,7 +833,7 @@ export function AdminDashboardClient({
           <button
             type="button"
             onClick={() => loadModeration()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:bg-white/10 transition"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#14141C] px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-[#1A1A24] transition focus-ring"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Refresh
@@ -616,10 +841,24 @@ export function AdminDashboardClient({
         </div>
       </div>
 
+      {migrationNeeded && (
+        <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-xs sm:text-sm text-amber-200 flex items-start gap-2.5">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-300" />
+          <span>
+            Run{" "}
+            <code className="rounded bg-black/35 px-1.5 py-0.5 font-mono text-xs text-gold-200">
+              supabase/migrations/2026_voting_lifecycle_and_tickets.sql
+            </code>{" "}
+            in Supabase SQL Editor to enable eligibility reviews, deployment
+            gating, and daily vote tickets.
+          </span>
+        </div>
+      )}
+
       {bannerMsg && (
         <div
           className={cn(
-            "rounded-2xl border px-4 py-3 text-sm flex items-center justify-between gap-3",
+            "rounded-xl border px-4 py-3 text-xs sm:text-sm flex items-center justify-between gap-3",
             bannerMsg.type === "ok"
               ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-200"
               : "border-rose-400/40 bg-rose-500/10 text-rose-200"
@@ -639,92 +878,211 @@ export function AdminDashboardClient({
       {/* KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: "Verified MYWAV Members", val: stats.total_members },
-          { label: "Phase 1 Nominations", val: stats.total_nominations },
           {
-            label: "Approved / Total Finalists",
-            val: `${approvalSummary.approved} / ${stats.total_official_nominees}`,
+            label: "Verified MYWAV Members",
+            val: stats.total_members,
+            sub: "Synced Discord guild roster",
           },
-          { label: "Total Cast Votes", val: stats.total_votes },
+          {
+            label: "Phase 1 Nominations",
+            val: stats.total_nominations,
+            sub: "Equal-weight member picks",
+          },
+          {
+            label: "Top 5 Readiness",
+            val: `${approvalSummary.categoriesWithFive} / ${categories.length || 24}`,
+            sub: `${approvalSummary.approved} approved · ${approvalSummary.ineligible} ineligible`,
+          },
+          {
+            label: "Total Cast Votes",
+            val: stats.total_votes,
+            sub: `${stats.today_tickets_claimed} tickets claimed today (MYT)`,
+          },
         ].map((kpi) => (
-          <div key={kpi.label} className="glass-card rounded-2xl p-5">
-            <div className="text-xs text-slate-400">{kpi.label}</div>
-            <div className="mt-1 font-mono text-2xl font-extrabold text-gold-300">
+          <div key={kpi.label} className="panel-card rounded-xl p-5 space-y-1.5">
+            <div className="text-xs font-medium text-zinc-400">{kpi.label}</div>
+            <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-gold-300">
               {kpi.val}
             </div>
+            <div className="text-[11px] text-zinc-500">{kpi.sub}</div>
           </div>
         ))}
       </div>
 
-      {/* Explicit Admin Approval Gate Before Voting */}
-      <div className="glass-card-gold rounded-3xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-gold-300">
-            <Rocket className="h-4 w-4" />
-            Phase 2 Voting Approval Gate
+      {/* Explicit Admin Voting Deployment Gate */}
+      <div className="glass-card-gold rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em] text-gold-300">
+                <Rocket className="h-4 w-4" />
+                Explicit Voting Deployment Gate
+              </span>
+              <span
+                className={cn(
+                  "rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+                  votingDeployed
+                    ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
+                    : "border-amber-400/40 bg-amber-500/15 text-amber-200"
+                )}
+              >
+                {votingDeployed
+                  ? "Voting Deployed & Live"
+                  : "Nomination Review · Voting Not Deployed"}
+              </span>
+            </div>
+
+            <h2 className="font-display text-lg sm:text-xl font-bold text-white">
+              {votingDeployed
+                ? "Top 5 Finalists Deployed to Public Voting"
+                : "Approve Top 5 Eligible Finalists & Deploy Voting"}
+            </h2>
+
+            <p className="text-xs text-zinc-300 max-w-3xl leading-relaxed">
+              Voting never opens automatically on a timer. Review nominee
+              eligibility, approve up to{" "}
+              <strong className="text-white">5 finalists per category</strong>,
+              then click <strong className="text-gold-200">Deploy Voting</strong>.{" "}
+              <span className="font-mono text-gold-300 font-semibold tabular-nums">
+                {approvalSummary.categoriesWithFive}/{categories.length || 24} Top-5 ready
+              </span>{" "}
+              ·{" "}
+              <span className="font-mono text-emerald-300 font-semibold tabular-nums">
+                {approvalSummary.approved} approved
+              </span>{" "}
+              ·{" "}
+              <span className="font-mono text-amber-300 font-semibold tabular-nums">
+                {approvalSummary.eligiblePending} eligible pending
+              </span>{" "}
+              ·{" "}
+              <span className="font-mono text-rose-300 font-semibold tabular-nums">
+                {approvalSummary.ineligible} ineligible
+              </span>
+              .
+            </p>
+
+            {votingDeployed && settings.voting_deployed_at && (
+              <p className="text-[11px] font-mono text-emerald-300/90">
+                Deployed at {formatMytDateTime(settings.voting_deployed_at)}
+              </p>
+            )}
           </div>
-          <h2 className="font-display text-xl font-bold text-white">
-            Approve Shortlisted Finalists &amp; Open Phase 2 Voting
-          </h2>
-          <p className="text-xs text-slate-300 max-w-2xl">
-            Candidates promoted from Member/Duo tallies or merged Custom entries
-            start as <strong>Pending Approval</strong>. Only approved finalists
-            appear on the public voting ballot.{" "}
-            <span className="text-gold-300 font-semibold">
-              {approvalSummary.categoriesReady}/24 categories
-            </span>{" "}
-            ready ·{" "}
-            <span className="text-emerald-300 font-semibold">
-              {approvalSummary.approved} approved
-            </span>{" "}
-            ·{" "}
-            <span className="text-amber-300 font-semibold">
-              {approvalSummary.pending} pending review
-            </span>
-            .
-          </p>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {approvalSummary.eligiblePending > 0 && (
+              <button
+                type="button"
+                disabled={approvingAllTop5 || openingVoting}
+                onClick={handleApproveTop5All}
+                className="inline-flex items-center gap-2 rounded-lg border border-white/[0.12] bg-[#171720] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1E1E2A] disabled:opacity-50 transition focus-ring"
+              >
+                {approvingAllTop5 ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-300" />
+                )}
+                Approve Top 5 Eligible (All)
+              </button>
+            )}
+
+            {votingDeployed ? (
+              <>
+                <Link
+                  href="/vote"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gold-400/40 bg-gold-500/15 px-4 py-2.5 text-xs font-semibold text-gold-200 hover:bg-gold-500/25 transition"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  View /vote
+                </Link>
+                <button
+                  type="button"
+                  disabled={openingVoting}
+                  onClick={handleUndeployVoting}
+                  className="inline-flex items-center gap-2 rounded-lg border border-rose-400/40 bg-rose-500/15 px-4 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50 transition"
+                >
+                  {openingVoting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <PauseCircle className="h-4 w-4" />
+                  )}
+                  Pause Voting (Return to Review)
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={openingVoting || approvalSummary.approved === 0}
+                onClick={() => handleDeployVoting(false)}
+                className="btn-gold inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-xs sm:text-sm"
+              >
+                {openingVoting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Rocket className="h-4 w-4" />
+                )}
+                Deploy Voting
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          {approvalSummary.approved > 0 && (
-            <button
-              type="button"
-              disabled={openingVoting}
-              onClick={() => handleApproveAndOpenVoting(false)}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/10 disabled:opacity-50 transition"
-            >
-              <CheckCircle2 className="h-4 w-4 text-emerald-300" />
-              Open Voting (Approved Only)
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={openingVoting || officialNominees.length === 0}
-            onClick={() => handleApproveAndOpenVoting(true)}
-            className="btn-gold inline-flex items-center gap-2 rounded-xl px-5 py-3 text-xs sm:text-sm"
-          >
-            {openingVoting ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Rocket className="h-4 w-4" />
-            )}
-            Approve All Pending &amp; Open Voting
-          </button>
-        </div>
+        {/* Inline confirmation when deploying with <5 approved finalists in some categories */}
+        {deployConfirm && (
+          <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-4 space-y-3">
+            <div className="flex items-start gap-2.5 text-xs text-amber-100">
+              <AlertTriangle className="h-4 w-4 text-amber-300 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="font-bold text-amber-200">
+                  Partial Top-5 Readiness Confirmation
+                </div>
+                <p>{deployConfirm.error}</p>
+                {deployConfirm.readiness.incomplete_category_names.length > 0 && (
+                  <p className="text-[11px] text-amber-200/80 font-mono">
+                    Incomplete:{" "}
+                    {deployConfirm.readiness.incomplete_category_names
+                      .slice(0, 8)
+                      .join(", ")}
+                    {deployConfirm.readiness.incomplete_category_names.length > 8
+                      ? ` +${deployConfirm.readiness.incomplete_category_names.length - 8} more`
+                      : ""}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={openingVoting}
+                onClick={() => handleDeployVoting(true)}
+                className="btn-gold inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs"
+              >
+                {openingVoting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Confirm &amp; Deploy Voting Anyway
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeployConfirm(null)}
+                className="rounded-lg border border-white/[0.12] bg-[#171720] px-3.5 py-2 text-xs text-zinc-300 hover:text-white"
+              >
+                Cancel &amp; Finish Top 5
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Global Event Controls & Discord Member Sync */}
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-5 lg:grid-cols-2">
         {/* Global State Machine */}
-        <div className="glass-card rounded-2xl p-6 space-y-4">
-          <div className="flex items-center gap-2 text-sm font-bold text-white">
+        <div className="panel-card rounded-xl p-5 sm:p-6 space-y-4">
+          <div className="flex items-center gap-2 text-sm font-bold text-white border-b border-white/[0.07] pb-3">
             <Settings className="h-4 w-4 text-gold-300" />
             Event Phase &amp; Schedule (MYT / UTC+8)
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <label className="text-xs text-slate-400">Current Phase</label>
+              <label className="text-xs text-zinc-400">Current Phase</label>
               <select
                 value={settings.current_phase}
                 onChange={(e) =>
@@ -733,31 +1091,37 @@ export function AdminDashboardClient({
                     current_phase: e.target.value as EventPhase,
                   }))
                 }
-                className="w-full rounded-xl border border-white/15 bg-black/50 px-3 py-2.5 text-sm text-white focus:border-gold-400/60 focus:outline-none"
+                className="h-10 w-full rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3 text-xs sm:text-sm text-white focus:border-gold-400/60 focus:outline-none"
               >
-                {PHASE_SEQUENCE.map((p) => (
-                  <option key={p} value={p}>
-                    {PHASE_META[p].label}
-                  </option>
-                ))}
+                {PHASE_SEQUENCE.map((p) => {
+                  const requiresDeploy =
+                    (p === "PHASE_3_VOTING" || p === "PHASE_4_BLIND") &&
+                    !votingDeployed;
+                  return (
+                    <option key={p} value={p} disabled={requiresDeploy}>
+                      {PHASE_META[p].label}
+                      {requiresDeploy ? " (Deploy Voting first)" : ""}
+                    </option>
+                  );
+                })}
               </select>
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs text-slate-400">
+              <label className="text-xs text-zinc-400">
                 Phase End Time (MYT UTC+8)
               </label>
               <input
                 type="datetime-local"
                 value={phaseEndInput}
                 onChange={(e) => setPhaseEndInput(e.target.value)}
-                className="w-full rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-sm text-white focus:border-gold-400/60 focus:outline-none"
+                className="h-10 w-full rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3 text-xs sm:text-sm text-white focus:border-gold-400/60 focus:outline-none"
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs text-slate-400">
+            <label className="text-xs text-zinc-400">
               Header Announcement Banner
             </label>
             <input
@@ -770,12 +1134,12 @@ export function AdminDashboardClient({
                 }))
               }
               placeholder="Optional banner message..."
-              className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2 text-sm text-white focus:border-gold-400/60 focus:outline-none"
+              className="h-10 w-full rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3.5 text-xs sm:text-sm text-white focus:border-gold-400/60 focus:outline-none"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-6 pt-1">
-            <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+          <div className="flex flex-col gap-2.5 pt-1">
+            <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={settings.auto_transition}
@@ -785,12 +1149,13 @@ export function AdminDashboardClient({
                     auto_transition: e.target.checked,
                   }))
                 }
-                className="rounded border-white/20 bg-black/40 accent-[#D4AF37]"
+                className="rounded border-white/20 bg-[#0E0E14] accent-[#D4AF37]"
               />
-              Auto-transition when phase_end_at passes
+              Auto-close Phase 1 Nominations when timer ends (Voting still
+              requires Deploy Voting)
             </label>
 
-            <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={settings.show_live_percentages}
@@ -800,7 +1165,7 @@ export function AdminDashboardClient({
                     show_live_percentages: e.target.checked,
                   }))
                 }
-                className="rounded border-white/20 bg-black/40 accent-[#D4AF37]"
+                className="rounded border-white/20 bg-[#0E0E14] accent-[#D4AF37]"
               />
               Show live % bars in Phase 2 Voting (hidden in Blind Finale)
             </label>
@@ -810,7 +1175,7 @@ export function AdminDashboardClient({
             type="button"
             onClick={handleSaveSettings}
             disabled={savingSettings}
-            className="btn-gold inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs"
+            className="btn-gold inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-xs"
           >
             {savingSettings ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -822,24 +1187,24 @@ export function AdminDashboardClient({
         </div>
 
         {/* Discord Member Sync + JSON Fallback */}
-        <div className="glass-card rounded-2xl p-6 space-y-4">
-          <div className="flex items-center gap-2 text-sm font-bold text-white">
+        <div className="panel-card rounded-xl p-5 sm:p-6 space-y-4">
+          <div className="flex items-center gap-2 text-sm font-bold text-white border-b border-white/[0.07] pb-3">
             <Users className="h-4 w-4 text-gold-300" />
             Malaysian WAV Server Member Sync
           </div>
-          <p className="text-xs text-slate-300 leading-relaxed">
+          <p className="text-xs text-zinc-300 leading-relaxed">
             Sync all members from the MYWAV Discord guild into{" "}
             <code className="text-gold-300">server_members</code> via Discord
             Bot API (high-resolution 512px avatars), or upload a JSON member
             export if your bot token is not configured yet.
           </p>
 
-          <div className="flex flex-wrap items-center gap-3 pt-1">
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
             <button
               type="button"
               onClick={handleDiscordSync}
               disabled={syncingDiscord}
-              className="btn-gold inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs"
+              className="btn-gold inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs"
             >
               {syncingDiscord ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -849,7 +1214,7 @@ export function AdminDashboardClient({
               Sync via Discord Bot API
             </button>
 
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/10 transition">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-white/[0.12] bg-[#171720] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1E1E2A] transition">
               {uploadingJson ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
@@ -867,7 +1232,7 @@ export function AdminDashboardClient({
             <button
               type="button"
               onClick={downloadSampleJson}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 px-3 py-2.5 text-xs text-slate-300 hover:text-white transition"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#14141C] px-3 py-2.5 text-xs text-zinc-300 hover:bg-[#1A1A24] hover:text-white transition"
             >
               <Download className="h-3.5 w-3.5" />
               Sample JSON
@@ -878,21 +1243,21 @@ export function AdminDashboardClient({
 
       {/* Phase 1 -> Phase 2 Workbench Tabs */}
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-3">
+        <div className="panel-toolbar flex flex-wrap items-center gap-1.5 rounded-xl p-1.5">
           {[
             {
               key: "TALLY" as const,
-              label: "Tab 1 · Member & Duo Auto-Tally",
+              label: "Tab 1 · Member & Duo Eligibility Review",
               icon: Users,
             },
             {
               key: "MERGE" as const,
-              label: "Tab 2 · Custom Category Merge Workbench",
+              label: "Tab 2 · Custom Category Review & Merge",
               icon: GitMerge,
             },
             {
               key: "POLISH" as const,
-              label: `Tab 3 · Finalist Approval & Polish (${approvalSummary.pending} Pending)`,
+              label: `Tab 3 · Top 5 Selection & Finalist Polish (${approvalSummary.categoriesWithFive}/${categories.length || 24} Ready)`,
               icon: Sparkles,
             },
           ].map((t) => {
@@ -903,10 +1268,10 @@ export function AdminDashboardClient({
                 type="button"
                 onClick={() => setActiveTab(t.key)}
                 className={cn(
-                  "inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs sm:text-sm font-semibold transition",
+                  "inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-medium transition focus-ring",
                   activeTab === t.key
-                    ? "border-gold-400/60 bg-gold-500/15 text-gold-300"
-                    : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.08]"
+                    ? "border border-gold-400/50 bg-gold-500/15 text-gold-200"
+                    : "border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
                 )}
               >
                 <Icon className="h-4 w-4" />
@@ -917,50 +1282,50 @@ export function AdminDashboardClient({
         </div>
 
         {loadingMod ? (
-          <div className="flex items-center justify-center py-16 text-slate-400 gap-2">
+          <div className="flex items-center justify-center py-16 text-zinc-400 gap-2 text-sm">
             <Loader2 className="h-5 w-5 animate-spin text-gold-300" />
             <span>Loading moderation data...</span>
           </div>
         ) : activeTab === "TALLY" ? (
-          /* TAB 1: MEMBER & DUO AUTO-TALLY */
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-gold-400/35 bg-gold-500/10 p-4">
+          /* TAB 1: MEMBER & DUO ELIGIBILITY REVIEW & AUTO-TALLY */
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gold-400/35 bg-gold-500/[0.08] p-4">
               <div>
                 <h2 className="font-display text-base font-bold text-white">
-                  Auto-Tally Rankings (Member &amp; Normalized Duo Pairs)
+                  Incoming Nominations &amp; Eligibility Review (Member &amp; Duo)
                 </h2>
-                <p className="text-xs text-slate-300">
-                  Promotes Top 5 candidates as <strong>Pending Approval</strong>{" "}
-                  so admins can review &amp; sign off in Tab 3 before opening
-                  Phase 2 Voting.
+                <p className="text-xs text-zinc-300">
+                  Mark ineligible nominees before promoting.{" "}
+                  <strong>Promote Top 5 Eligible</strong> skips ineligible entries
+                  and queues candidates for final Top 5 approval in Tab 3.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleAutoPromoteAll}
                 disabled={promotingKey !== null}
-                className="btn-gold inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs"
+                className="btn-gold inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs"
               >
                 {promotingKey === "all" ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Sparkles className="h-3.5 w-3.5" />
                 )}
-                Auto-Promote Top 5 (Pending Review)
+                Auto-Promote Top 5 Eligible (All)
               </button>
             </div>
 
-            <div className="grid gap-5 md:grid-cols-2">
+            <div className="grid gap-4 md:grid-cols-2">
               {memberAndDuoCats.map((cat) => {
                 const list = memberTallies[cat.id] ?? [];
                 return (
                   <div
                     key={cat.id}
-                    className="glass-card rounded-2xl p-5 space-y-3.5"
+                    className="panel-card rounded-xl p-5 space-y-3.5"
                   >
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start justify-between gap-3 border-b border-white/[0.07] pb-3">
                       <div>
-                        <span className="font-mono text-xs text-gold-300">
+                        <span className="font-mono text-[11px] tabular-nums text-gold-300">
                           #{cat.sort_order} · {cat.category_type}
                         </span>
                         <h3 className="font-display text-base font-bold text-white">
@@ -971,80 +1336,164 @@ export function AdminDashboardClient({
                         type="button"
                         disabled={list.length === 0 || promotingKey !== null}
                         onClick={() => handlePromoteCategory(cat.id)}
-                        className="rounded-xl border border-gold-400/40 bg-gold-500/15 px-3 py-1.5 text-xs font-semibold text-gold-300 hover:bg-gold-500/25 disabled:opacity-40 transition shrink-0"
+                        className="rounded-lg border border-gold-400/40 bg-gold-500/15 px-3 py-1.5 text-xs font-semibold text-gold-300 hover:bg-gold-500/25 disabled:opacity-40 transition shrink-0"
                       >
                         {promotingKey === `cat-${cat.id}`
                           ? "Promoting..."
-                          : "Promote Top 5"}
+                          : "Promote Top 5 Eligible"}
                       </button>
                     </div>
 
                     {list.length === 0 ? (
-                      <p className="text-xs text-slate-500 py-3">
+                      <p className="text-xs text-zinc-500 py-3">
                         No nominations submitted yet.
                       </p>
                     ) : (
-                      <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                        {list.slice(0, 8).map((item, idx) => {
+                      <div className="divide-y divide-white/[0.06] max-h-80 overflow-y-auto rounded-lg border border-white/[0.07] bg-[#0E0E14]">
+                        {list.map((item, idx) => {
                           const promoted = officialByCatAndKey.get(
                             `${cat.id}:${item.key}`
                           );
                           const isApproved = promoted?.is_approved === true;
+                          const isIneligible =
+                            item.eligibility_status === "INELIGIBLE";
+                          const noteKey = `${cat.id}:${item.key}`;
+                          const noteVal = candidateNotes[noteKey] ?? "";
+                          const noteDirty =
+                            noteVal.trim() !==
+                            (item.eligibility_note ?? "").trim();
+                          const busy = busyEligibilityKey === noteKey;
 
                           return (
-                            <div
-                              key={item.key}
-                              className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/30 px-3 py-2"
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <span className="font-mono text-xs font-bold text-slate-400 w-5">
-                                  {idx + 1}.
-                                </span>
-                                <MemberAvatar
-                                  src={item.avatar_url}
-                                  discordId={
-                                    item.target_discord_id ??
-                                    item.duo_member_1_id
-                                  }
-                                  alt={item.display_name}
-                                  size={256}
-                                  className="h-7 w-7 rounded-full border border-white/15 shrink-0"
-                                />
-                                <div className="min-w-0">
-                                  <div className="text-xs font-semibold text-white truncate">
-                                    {item.display_name}
-                                  </div>
-                                  <div className="text-[10px] text-slate-400 truncate">
-                                    {item.subtitle}
+                            <div key={item.key} className="px-3 py-2.5 space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span className="font-mono text-xs font-bold tabular-nums text-zinc-500 w-5">
+                                    {idx + 1}.
+                                  </span>
+                                  <MemberAvatar
+                                    src={item.avatar_url}
+                                    discordId={
+                                      item.target_discord_id ??
+                                      item.duo_member_1_id
+                                    }
+                                    alt={item.display_name}
+                                    size={256}
+                                    className={cn(
+                                      "h-7 w-7 rounded-full border border-white/15 shrink-0",
+                                      isIneligible && "opacity-45 grayscale"
+                                    )}
+                                  />
+                                  <div className="min-w-0">
+                                    <div
+                                      className={cn(
+                                        "text-xs font-semibold truncate",
+                                        isIneligible
+                                          ? "text-zinc-500 line-through"
+                                          : "text-white"
+                                      )}
+                                    >
+                                      {item.display_name}
+                                    </div>
+                                    <div className="text-[10px] text-zinc-400 truncate">
+                                      {item.subtitle}
+                                    </div>
                                   </div>
                                 </div>
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                {promoted && (
-                                  <span
+
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {promoted && !isIneligible && (
+                                    <span
+                                      className={cn(
+                                        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold",
+                                        isApproved
+                                          ? "bg-emerald-500/15 border-emerald-400/35 text-emerald-300"
+                                          : "bg-amber-500/15 border-amber-400/35 text-amber-300"
+                                      )}
+                                    >
+                                      {isApproved ? (
+                                        <>
+                                          <Check className="h-2.5 w-2.5" />
+                                          Top 5
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Clock className="h-2.5 w-2.5" />
+                                          Queued
+                                        </>
+                                      )}
+                                    </span>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      handleSetCandidateEligibility(
+                                        cat.id,
+                                        item.key,
+                                        isIneligible ? "ELIGIBLE" : "INELIGIBLE"
+                                      )
+                                    }
                                     className={cn(
-                                      "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold",
-                                      isApproved
-                                        ? "bg-emerald-500/15 border-emerald-400/35 text-emerald-300"
-                                        : "bg-amber-500/15 border-amber-400/35 text-amber-300"
+                                      "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold transition",
+                                      isIneligible
+                                        ? "border-rose-400/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
+                                        : "border-emerald-400/30 bg-emerald-500/10 text-emerald-300 hover:border-rose-400/40 hover:bg-rose-500/10 hover:text-rose-200"
                                     )}
+                                    title={
+                                      isIneligible
+                                        ? "Marked Ineligible — click to restore Eligible"
+                                        : "Eligible — click to mark Ineligible"
+                                    }
                                   >
-                                    {isApproved ? (
-                                      <>
-                                        <Check className="h-2.5 w-2.5" />
-                                        Approved
-                                      </>
+                                    {busy ? (
+                                      <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                    ) : isIneligible ? (
+                                      <Ban className="h-2.5 w-2.5" />
                                     ) : (
-                                      <>
-                                        <Clock className="h-2.5 w-2.5" />
-                                        Pending
-                                      </>
+                                      <Check className="h-2.5 w-2.5" />
                                     )}
+                                    {isIneligible ? "Ineligible" : "Eligible"}
+                                  </button>
+
+                                  <span className="rounded bg-white/[0.08] px-2 py-0.5 font-mono text-xs font-bold tabular-nums text-gold-300">
+                                    {item.count}
                                   </span>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 pl-7">
+                                <input
+                                  type="text"
+                                  maxLength={280}
+                                  value={noteVal}
+                                  onChange={(e) =>
+                                    setCandidateNotes((prev) => ({
+                                      ...prev,
+                                      [noteKey]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Optional eligibility note / reason..."
+                                  className="h-7 flex-1 rounded border border-white/[0.08] bg-[#14141C] px-2 text-[11px] text-zinc-300 placeholder:text-zinc-600 focus:border-gold-400/50 focus:outline-none"
+                                />
+                                {noteDirty && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      handleSetCandidateEligibility(
+                                        cat.id,
+                                        item.key,
+                                        item.eligibility_status
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 rounded border border-gold-400/40 bg-gold-500/15 px-2 py-1 text-[10px] font-semibold text-gold-300 hover:bg-gold-500/25"
+                                  >
+                                    <Save className="h-2.5 w-2.5" />
+                                    Save Note
+                                  </button>
                                 )}
-                                <span className="rounded-lg bg-white/10 px-2 py-1 font-mono text-xs font-bold text-gold-300">
-                                  {item.count}
-                                </span>
                               </div>
                             </div>
                           );
@@ -1057,12 +1506,12 @@ export function AdminDashboardClient({
             </div>
           </div>
         ) : activeTab === "MERGE" ? (
-          /* TAB 2: CUSTOM CATEGORY MERGE WORKBENCH */
-          <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
-            <div className="glass-card rounded-2xl p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+          /* TAB 2: CUSTOM CATEGORY REVIEW & MERGE WORKBENCH */
+          <div className="grid gap-5 lg:grid-cols-[1.2fr_0.8fr]">
+            <div className="panel-card rounded-xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3">
                 <h2 className="font-display text-base font-bold text-white">
-                  Raw Submissions (Grouped by Similarity)
+                  Raw Submissions (Eligibility &amp; Similarity Grouping)
                 </h2>
                 <select
                   value={selectedCustomCatId}
@@ -1070,7 +1519,7 @@ export function AdminDashboardClient({
                     setSelectedCustomCatId(Number(e.target.value));
                     setSelectedRawKeys([]);
                   }}
-                  className="rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-xs font-semibold text-white focus:border-gold-400/60 focus:outline-none"
+                  className="h-9 rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3 text-xs font-semibold text-white focus:border-gold-400/60 focus:outline-none"
                 >
                   {customCats.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -1081,63 +1530,145 @@ export function AdminDashboardClient({
               </div>
 
               {currentCustomItems.length === 0 ? (
-                <p className="py-10 text-center text-xs text-slate-500">
+                <p className="py-10 text-center text-xs text-zinc-500">
                   No custom submissions in this category yet.
                 </p>
               ) : (
-                <div className="space-y-2 max-h-[480px] overflow-y-auto pr-1">
+                <div className="divide-y divide-white/[0.06] max-h-[520px] overflow-y-auto rounded-lg border border-white/[0.08] bg-[#0E0E14]">
                   {currentCustomItems.map((item) => {
                     const checked = selectedRawKeys.includes(
                       item.custom_normalized
                     );
+                    const isIneligible =
+                      item.eligibility_status === "INELIGIBLE";
+                    const noteKey = `${selectedCustomCatId}:${item.custom_normalized}`;
+                    const noteVal = candidateNotes[noteKey] ?? "";
+                    const noteDirty =
+                      noteVal.trim() !== (item.eligibility_note ?? "").trim();
+                    const busy = busyEligibilityKey === noteKey;
+
                     return (
-                      <label
+                      <div
                         key={item.custom_normalized}
                         className={cn(
-                          "flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition",
+                          "px-3.5 py-2.5 space-y-2 transition",
                           checked
-                            ? "border-gold-400/60 bg-gold-500/15"
-                            : "border-white/10 bg-black/30 hover:bg-white/[0.04]"
+                            ? "bg-gold-500/15"
+                            : isIneligible
+                              ? "bg-rose-500/[0.04]"
+                              : "hover:bg-white/[0.04]"
                         )}
                       >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) => {
-                              setSelectedRawKeys((prev) =>
-                                e.target.checked
-                                  ? [...prev, item.custom_normalized]
-                                  : prev.filter(
-                                      (k) => k !== item.custom_normalized
-                                    )
-                              );
-                              if (!mergeTitle && item.sample_labels[0]) {
-                                setMergeTitle(item.sample_labels[0]);
-                              }
-                            }}
-                            className="accent-[#D4AF37]"
-                          />
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-sm font-semibold text-white">
-                                {item.sample_labels.join(" / ")}
-                              </span>
-                              <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-slate-400">
-                                Cluster #{item.cluster_id}
-                              </span>
-                            </div>
-                            {item.reasons.length > 0 && (
-                              <div className="text-[11px] text-slate-400 truncate">
-                                Note: &ldquo;{item.reasons[0]}&rdquo;
+                        <div className="flex items-center justify-between gap-3">
+                          <label className="flex cursor-pointer items-center gap-3 min-w-0 flex-1">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                setSelectedRawKeys((prev) =>
+                                  e.target.checked
+                                    ? [...prev, item.custom_normalized]
+                                    : prev.filter(
+                                        (k) => k !== item.custom_normalized
+                                      )
+                                );
+                                if (!mergeTitle && item.sample_labels[0]) {
+                                  setMergeTitle(item.sample_labels[0]);
+                                }
+                              }}
+                              className="accent-[#D4AF37]"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span
+                                  className={cn(
+                                    "text-sm font-semibold",
+                                    isIneligible
+                                      ? "text-zinc-500 line-through"
+                                      : "text-white"
+                                  )}
+                                >
+                                  {item.sample_labels.join(" / ")}
+                                </span>
+                                <span className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                                  Cluster #{item.cluster_id}
+                                </span>
                               </div>
-                            )}
+                              {item.reasons.length > 0 && (
+                                <div className="text-[11px] text-zinc-400 truncate">
+                                  Note: &ldquo;{item.reasons[0]}&rdquo;
+                                </div>
+                              )}
+                            </div>
+                          </label>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                handleSetCandidateEligibility(
+                                  selectedCustomCatId,
+                                  item.custom_normalized,
+                                  isIneligible ? "ELIGIBLE" : "INELIGIBLE"
+                                )
+                              }
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold transition",
+                                isIneligible
+                                  ? "border-rose-400/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
+                                  : "border-emerald-400/30 bg-emerald-500/10 text-emerald-300 hover:border-rose-400/40 hover:bg-rose-500/10 hover:text-rose-200"
+                              )}
+                            >
+                              {busy ? (
+                                <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                              ) : isIneligible ? (
+                                <Ban className="h-2.5 w-2.5" />
+                              ) : (
+                                <Check className="h-2.5 w-2.5" />
+                              )}
+                              {isIneligible ? "Ineligible" : "Eligible"}
+                            </button>
+
+                            <span className="rounded bg-white/[0.08] px-2 py-0.5 font-mono text-xs font-bold tabular-nums text-gold-300">
+                              {item.count}
+                            </span>
                           </div>
                         </div>
-                        <span className="rounded-lg bg-white/10 px-2.5 py-1 font-mono text-xs font-bold text-gold-300 shrink-0">
-                          {item.count}
-                        </span>
-                      </label>
+
+                        <div className="flex items-center gap-1.5 pl-6">
+                          <input
+                            type="text"
+                            maxLength={280}
+                            value={noteVal}
+                            onChange={(e) =>
+                              setCandidateNotes((prev) => ({
+                                ...prev,
+                                [noteKey]: e.target.value,
+                              }))
+                            }
+                            placeholder="Optional eligibility note / reason..."
+                            className="h-7 flex-1 rounded border border-white/[0.08] bg-[#14141C] px-2 text-[11px] text-zinc-300 placeholder:text-zinc-600 focus:border-gold-400/50 focus:outline-none"
+                          />
+                          {noteDirty && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                handleSetCandidateEligibility(
+                                  selectedCustomCatId,
+                                  item.custom_normalized,
+                                  item.eligibility_status
+                                )
+                              }
+                              className="inline-flex items-center gap-1 rounded border border-gold-400/40 bg-gold-500/15 px-2 py-1 text-[10px] font-semibold text-gold-300 hover:bg-gold-500/25"
+                            >
+                              <Save className="h-2.5 w-2.5" />
+                              Save Note
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
@@ -1145,20 +1676,20 @@ export function AdminDashboardClient({
             </div>
 
             {/* Right Merge & Queue Panel */}
-            <div className="glass-card-gold rounded-2xl p-5 space-y-4 h-fit">
-              <div className="flex items-center gap-2 font-display text-base font-bold text-white">
+            <div className="glass-card-gold rounded-xl p-5 space-y-4 h-fit">
+              <div className="flex items-center gap-2 font-display text-base font-bold text-white border-b border-white/[0.07] pb-3">
                 <GitMerge className="h-4 w-4 text-gold-300" />
-                Merge &amp; Queue for Approval
+                Merge &amp; Queue for Top 5 Approval
               </div>
-              <p className="text-xs text-slate-300">
+              <p className="text-xs text-zinc-300">
                 Selected raw entries:{" "}
-                <strong className="text-gold-300">
+                <strong className="font-mono tabular-nums text-gold-300">
                   {selectedRawKeys.length}
                 </strong>
               </p>
 
               <div className="space-y-1.5">
-                <label className="text-xs text-slate-300">
+                <label className="text-xs text-zinc-300">
                   Clean Official Title *
                 </label>
                 <input
@@ -1166,12 +1697,12 @@ export function AdminDashboardClient({
                   value={mergeTitle}
                   onChange={(e) => setMergeTitle(e.target.value)}
                   placeholder='e.g. "Kotone Bot"'
-                  className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white focus:border-gold-400/60 focus:outline-none"
+                  className="h-10 w-full rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3.5 text-sm text-white focus:border-gold-400/60 focus:outline-none"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs text-slate-300">
+                <label className="text-xs text-zinc-300">
                   Icon / Cover Image URL (optional)
                 </label>
                 <input
@@ -1179,12 +1710,12 @@ export function AdminDashboardClient({
                   value={mergeIconUrl}
                   onChange={(e) => setMergeIconUrl(e.target.value)}
                   placeholder="https://..."
-                  className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white focus:border-gold-400/60 focus:outline-none"
+                  className="h-10 w-full rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3.5 text-sm text-white focus:border-gold-400/60 focus:outline-none"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs text-slate-300">
+                <label className="text-xs text-zinc-300">
                   1-Line Campaign Quote (optional)
                 </label>
                 <input
@@ -1193,7 +1724,7 @@ export function AdminDashboardClient({
                   value={mergeQuote}
                   onChange={(e) => setMergeQuote(e.target.value)}
                   placeholder="Short hype line for the voting card..."
-                  className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white focus:border-gold-400/60 focus:outline-none"
+                  className="h-10 w-full rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3.5 text-sm text-white focus:border-gold-400/60 focus:outline-none"
                 />
               </div>
 
@@ -1201,31 +1732,31 @@ export function AdminDashboardClient({
                 type="button"
                 disabled={merging || selectedRawKeys.length === 0}
                 onClick={handleMergeAndPromote}
-                className="btn-gold w-full inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs"
+                className="btn-gold w-full inline-flex items-center justify-center gap-2 rounded-lg px-4 py-3 text-xs"
               >
                 {merging ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <GitMerge className="h-4 w-4" />
                 )}
-                Merge &amp; Queue for Admin Approval
+                Merge &amp; Queue for Top 5 Review
               </button>
             </div>
           </div>
         ) : (
-          /* TAB 3: FINALIST APPROVAL & POLISH */
-          <div className="space-y-6">
+          /* TAB 3: TOP 5 SELECTION, ELIGIBILITY & FINALIST POLISH */
+          <div className="space-y-5">
             {/* Manual Add Box */}
-            <div className="glass-card rounded-2xl p-5 space-y-4">
+            <div className="panel-card rounded-xl p-5 space-y-4">
               <div className="flex items-center gap-2 text-sm font-bold text-white">
                 <Plus className="h-4 w-4 text-gold-300" />
-                Add Official Nominee Manually (Starts Pending Approval)
+                Add Official Nominee Manually (Starts Eligible · Pending Top 5)
               </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
                 <select
                   value={manualCatId}
                   onChange={(e) => setManualCatId(Number(e.target.value))}
-                  className="rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-xs text-white"
+                  className="h-9 rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3 text-xs text-white focus:border-gold-400/60 focus:outline-none"
                 >
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -1238,21 +1769,21 @@ export function AdminDashboardClient({
                   value={manualTitle}
                   onChange={(e) => setManualTitle(e.target.value)}
                   placeholder="Display Name *"
-                  className="rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-xs text-white"
+                  className="h-9 rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3 text-xs text-white focus:border-gold-400/60 focus:outline-none"
                 />
                 <input
                   type="text"
                   value={manualSubtitle}
                   onChange={(e) => setManualSubtitle(e.target.value)}
                   placeholder="Subtitle / @handle"
-                  className="rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-xs text-white"
+                  className="h-9 rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3 text-xs text-white focus:border-gold-400/60 focus:outline-none"
                 />
                 <input
                   type="url"
                   value={manualAvatar}
                   onChange={(e) => setManualAvatar(e.target.value)}
                   placeholder="Avatar / Icon URL"
-                  className="rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-xs text-white"
+                  className="h-9 rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3 text-xs text-white focus:border-gold-400/60 focus:outline-none"
                 />
                 <div className="flex gap-2">
                   <input
@@ -1260,13 +1791,13 @@ export function AdminDashboardClient({
                     value={manualQuote}
                     onChange={(e) => setManualQuote(e.target.value)}
                     placeholder="Campaign Quote"
-                    className="flex-1 rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-xs text-white"
+                    className="h-9 flex-1 rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3 text-xs text-white focus:border-gold-400/60 focus:outline-none"
                   />
                   <button
                     type="button"
                     disabled={addingManual || !manualTitle.trim()}
                     onClick={handleAddManualNominee}
-                    className="btn-gold rounded-xl px-4 py-2 text-xs shrink-0"
+                    className="btn-gold h-9 rounded-lg px-4 text-xs shrink-0"
                   >
                     Add
                   </button>
@@ -1274,65 +1805,131 @@ export function AdminDashboardClient({
               </div>
             </div>
 
-            {/* Existing Official Nominees grouped by category with per-category & per-nominee approval */}
+            {/* Category Review Filter Toolbar */}
+            <div className="panel-toolbar flex flex-wrap items-center justify-between gap-2 rounded-xl p-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { key: "ALL", label: "All Categories" },
+                    { key: "NEEDS_TOP_5", label: "Needs Top 5 (<5)" },
+                    { key: "READY", label: "Ready (5/5)" },
+                    { key: "HAS_INELIGIBLE", label: "Has Ineligible" },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setPolishFilter(tab.key)}
+                    className={cn(
+                      "h-8 rounded-lg px-3 text-xs font-medium transition focus-ring",
+                      polishFilter === tab.key
+                        ? "border border-gold-400/50 bg-gold-500/15 text-gold-200"
+                        : "border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <span className="px-2 font-mono text-[11px] text-zinc-400">
+                Max {MAX_APPROVED_NOMINEES_PER_CATEGORY} approved per category
+              </span>
+            </div>
+
+            {/* Existing Official Nominees grouped by category with Eligibility & Top 5 Cap */}
             <div className="space-y-4">
               {categories.map((cat) => {
                 const catNoms = officialNominees.filter(
                   (n) => n.category_id === cat.id
                 );
                 if (catNoms.length === 0) return null;
+
                 const catApprovedCount = catNoms.filter(
-                  (n) => n.is_approved !== false
+                  (n) =>
+                    n.is_approved === true &&
+                    n.eligibility_status !== "INELIGIBLE"
                 ).length;
-                const allCatApproved = catApprovedCount === catNoms.length;
+                const catIneligibleCount = catNoms.filter(
+                  (n) => n.eligibility_status === "INELIGIBLE"
+                ).length;
+
+                if (
+                  polishFilter === "NEEDS_TOP_5" &&
+                  catApprovedCount >= MAX_APPROVED_NOMINEES_PER_CATEGORY
+                ) {
+                  return null;
+                }
+                if (
+                  polishFilter === "READY" &&
+                  catApprovedCount < MAX_APPROVED_NOMINEES_PER_CATEGORY
+                ) {
+                  return null;
+                }
+                if (
+                  polishFilter === "HAS_INELIGIBLE" &&
+                  catIneligibleCount === 0
+                ) {
+                  return null;
+                }
+
+                const isTop5Ready =
+                  catApprovedCount === MAX_APPROVED_NOMINEES_PER_CATEGORY;
 
                 return (
                   <div
                     key={cat.id}
-                    className="glass-card rounded-2xl p-5 space-y-3"
+                    className="panel-card rounded-xl p-5 space-y-3"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3">
+                      <div className="flex flex-wrap items-center gap-2.5">
                         <h3 className="font-display text-base font-bold text-white">
-                          <span className="font-mono text-gold-300 mr-2">
+                          <span className="font-mono tabular-nums text-gold-300 mr-2">
                             #{cat.sort_order}
                           </span>
                           {cat.name}
                         </h3>
                         <span
                           className={cn(
-                            "rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
-                            allCatApproved
+                            "rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums",
+                            isTop5Ready
                               ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
                               : "border-amber-400/40 bg-amber-500/15 text-amber-300"
                           )}
                         >
-                          {catApprovedCount}/{catNoms.length} Approved
+                          {catApprovedCount}/{MAX_APPROVED_NOMINEES_PER_CATEGORY} Approved
                         </span>
+                        {catIneligibleCount > 0 && (
+                          <span className="rounded-full border border-rose-400/35 bg-rose-500/12 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-rose-200">
+                            {catIneligibleCount} Ineligible
+                          </span>
+                        )}
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={approvingCatId === cat.id}
-                        onClick={() =>
-                          handleApproveCategory(cat.id, !allCatApproved)
-                        }
-                        className={cn(
-                          "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition",
-                          allCatApproved
-                            ? "border-white/15 bg-white/[0.04] text-slate-300 hover:bg-white/10"
-                            : "border-emerald-400/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={approvingCatId === cat.id}
+                          onClick={() => handleApproveCategory(cat.id, true)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 transition"
+                        >
+                          {approvingCatId === cat.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          )}
+                          Approve Top 5 Eligible
+                        </button>
+                        {catApprovedCount > 0 && (
+                          <button
+                            type="button"
+                            disabled={approvingCatId === cat.id}
+                            onClick={() => handleApproveCategory(cat.id, false)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#171720] px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:bg-[#1E1E2A] transition"
+                          >
+                            Unapprove All
+                          </button>
                         )}
-                      >
-                        {approvingCatId === cat.id ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                        )}
-                        {allCatApproved
-                          ? "Unapprove Category"
-                          : "Approve Category"}
-                      </button>
+                      </div>
                     </div>
 
                     <div className="space-y-2.5">
@@ -1345,137 +1942,233 @@ export function AdminDashboardClient({
                           sort_order: nom.sort_order,
                         };
                         const busy = savingNomineeId === nom.id;
-                        const isApproved = nom.is_approved !== false;
+                        const isIneligible =
+                          nom.eligibility_status === "INELIGIBLE";
+                        const isApproved =
+                          nom.is_approved === true && !isIneligible;
+                        const atCap =
+                          !isApproved &&
+                          catApprovedCount >= MAX_APPROVED_NOMINEES_PER_CATEGORY;
+                        const noteVal = nomineeNotes[nom.id] ?? "";
+                        const noteDirty =
+                          noteVal.trim() !== (nom.eligibility_note ?? "").trim();
 
                         return (
                           <div
                             key={nom.id}
                             className={cn(
-                              "grid gap-2.5 rounded-xl border p-3 lg:grid-cols-[auto_1fr_1fr_1.1fr_1.3fr_auto] lg:items-center",
-                              isApproved
-                                ? "border-emerald-400/25 bg-black/35"
-                                : "border-amber-400/35 bg-amber-500/[0.05]"
+                              "rounded-lg border p-3 space-y-2.5",
+                              isIneligible
+                                ? "border-rose-400/30 bg-rose-500/[0.05]"
+                                : isApproved
+                                  ? "border-emerald-400/30 bg-[#0E0E14]"
+                                  : "border-amber-400/30 bg-amber-500/[0.04]"
                             )}
                           >
-                            <MemberAvatar
-                              src={d.avatar_url}
-                              discordId={
-                                nom.target_discord_id ?? nom.duo_member_1_id
-                              }
-                              alt={d.display_name}
-                              size={256}
-                              className="h-10 w-10 rounded-full border border-gold-400/40"
-                            />
-                            <input
-                              type="text"
-                              value={d.display_name}
-                              onChange={(e) =>
-                                setPolishDrafts((prev) => ({
-                                  ...prev,
-                                  [nom.id]: {
-                                    ...d,
-                                    display_name: e.target.value,
-                                  },
-                                }))
-                              }
-                              placeholder="Name"
-                              className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-white"
-                            />
-                            <input
-                              type="text"
-                              value={d.subtitle}
-                              onChange={(e) =>
-                                setPolishDrafts((prev) => ({
-                                  ...prev,
-                                  [nom.id]: { ...d, subtitle: e.target.value },
-                                }))
-                              }
-                              placeholder="@username / Subtitle"
-                              className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-slate-300"
-                            />
-                            <input
-                              type="text"
-                              value={d.avatar_url}
-                              onChange={(e) =>
-                                setPolishDrafts((prev) => ({
-                                  ...prev,
-                                  [nom.id]: {
-                                    ...d,
-                                    avatar_url: e.target.value,
-                                  },
-                                }))
-                              }
-                              placeholder="Avatar / Icon URL"
-                              className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-slate-300"
-                            />
-                            <input
-                              type="text"
-                              maxLength={140}
-                              value={d.campaign_quote}
-                              onChange={(e) =>
-                                setPolishDrafts((prev) => ({
-                                  ...prev,
-                                  [nom.id]: {
-                                    ...d,
-                                    campaign_quote: e.target.value,
-                                  },
-                                }))
-                              }
-                              placeholder="1-line Campaign Quote..."
-                              className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-gold-200"
-                            />
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  handleToggleNomineeApproval(
-                                    nom.id,
-                                    !isApproved
-                                  )
+                            <div className="grid gap-2.5 lg:grid-cols-[auto_1fr_1fr_1fr_1.1fr_auto] lg:items-center">
+                              <div className="flex items-center gap-2">
+                                <MemberAvatar
+                                  src={d.avatar_url}
+                                  discordId={
+                                    nom.target_discord_id ?? nom.duo_member_1_id
+                                  }
+                                  alt={d.display_name}
+                                  size={256}
+                                  className={cn(
+                                    "h-9 w-9 rounded-full border border-gold-400/40",
+                                    isIneligible && "opacity-45 grayscale"
+                                  )}
+                                />
+                                <span className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[10px] font-bold text-gold-300">
+                                  {nom.nomination_count}n
+                                </span>
+                              </div>
+
+                              <input
+                                type="text"
+                                value={d.display_name}
+                                onChange={(e) =>
+                                  setPolishDrafts((prev) => ({
+                                    ...prev,
+                                    [nom.id]: {
+                                      ...d,
+                                      display_name: e.target.value,
+                                    },
+                                  }))
                                 }
-                                className={cn(
-                                  "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition",
-                                  isApproved
-                                    ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
-                                    : "border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-emerald-500/20 hover:text-emerald-200 hover:border-emerald-400/40"
-                                )}
-                                title={
-                                  isApproved
-                                    ? "Approved — click to set Pending"
-                                    : "Pending — click to Approve"
+                                placeholder="Name"
+                                className="h-8 rounded-lg border border-white/[0.1] bg-[#14141C] px-2.5 text-xs text-white focus:border-gold-400/50 focus:outline-none"
+                              />
+                              <input
+                                type="text"
+                                value={d.subtitle}
+                                onChange={(e) =>
+                                  setPolishDrafts((prev) => ({
+                                    ...prev,
+                                    [nom.id]: { ...d, subtitle: e.target.value },
+                                  }))
                                 }
-                              >
-                                {isApproved ? (
-                                  <>
-                                    <Check className="h-3 w-3" />
-                                    Approved
-                                  </>
-                                ) : (
-                                  <>
-                                    <Clock className="h-3 w-3" />
-                                    Approve
-                                  </>
-                                )}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => handleSaveNomineePolish(nom.id)}
-                                className="rounded-lg border border-gold-400/40 bg-gold-500/15 p-2 text-gold-300 hover:bg-gold-500/30 transition"
-                                title="Save Details"
-                              >
-                                <Save className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => handleDeleteNominee(nom.id)}
-                                className="rounded-lg border border-white/10 bg-white/[0.04] p-2 text-slate-400 hover:border-rose-400/40 hover:text-rose-300 transition"
-                                title="Delete"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                                placeholder="@username / Subtitle"
+                                className="h-8 rounded-lg border border-white/[0.1] bg-[#14141C] px-2.5 text-xs text-zinc-300 focus:border-gold-400/50 focus:outline-none"
+                              />
+                              <input
+                                type="text"
+                                value={d.avatar_url}
+                                onChange={(e) =>
+                                  setPolishDrafts((prev) => ({
+                                    ...prev,
+                                    [nom.id]: {
+                                      ...d,
+                                      avatar_url: e.target.value,
+                                    },
+                                  }))
+                                }
+                                placeholder="Avatar / Icon URL"
+                                className="h-8 rounded-lg border border-white/[0.1] bg-[#14141C] px-2.5 text-xs text-zinc-300 focus:border-gold-400/50 focus:outline-none"
+                              />
+                              <input
+                                type="text"
+                                maxLength={140}
+                                value={d.campaign_quote}
+                                onChange={(e) =>
+                                  setPolishDrafts((prev) => ({
+                                    ...prev,
+                                    [nom.id]: {
+                                      ...d,
+                                      campaign_quote: e.target.value,
+                                    },
+                                  }))
+                                }
+                                placeholder="1-line Campaign Quote..."
+                                className="h-8 rounded-lg border border-white/[0.1] bg-[#14141C] px-2.5 text-xs text-gold-200 focus:border-gold-400/50 focus:outline-none"
+                              />
+
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    handleSetNomineeEligibility(
+                                      nom.id,
+                                      isIneligible ? "ELIGIBLE" : "INELIGIBLE"
+                                    )
+                                  }
+                                  className={cn(
+                                    "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition",
+                                    isIneligible
+                                      ? "border-rose-400/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
+                                      : "border-white/[0.12] bg-[#171720] text-zinc-300 hover:border-rose-400/40 hover:text-rose-200"
+                                  )}
+                                  title={
+                                    isIneligible
+                                      ? "Ineligible — click to mark Eligible"
+                                      : "Eligible — click to mark Ineligible"
+                                  }
+                                >
+                                  {isIneligible ? (
+                                    <>
+                                      <Ban className="h-3 w-3" />
+                                      Ineligible
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Check className="h-3 w-3 text-emerald-300" />
+                                      Eligible
+                                    </>
+                                  )}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={busy || isIneligible || atCap}
+                                  onClick={() =>
+                                    handleToggleNomineeApproval(
+                                      nom.id,
+                                      !isApproved
+                                    )
+                                  }
+                                  className={cn(
+                                    "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition disabled:opacity-40",
+                                    isApproved
+                                      ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                                      : "border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-emerald-500/20 hover:text-emerald-200 hover:border-emerald-400/40"
+                                  )}
+                                  title={
+                                    isIneligible
+                                      ? "Mark Eligible before approving"
+                                      : atCap
+                                        ? "Top 5 slots full for this category"
+                                        : isApproved
+                                          ? "Approved in Top 5 — click to remove"
+                                          : "Click to approve into Top 5"
+                                  }
+                                >
+                                  {isApproved ? (
+                                    <>
+                                      <Check className="h-3 w-3" />
+                                      Top 5 Approved
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Clock className="h-3 w-3" />
+                                      Approve Top 5
+                                    </>
+                                  )}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleSaveNomineePolish(nom.id)}
+                                  className="rounded-lg border border-gold-400/40 bg-gold-500/15 p-2 text-gold-300 hover:bg-gold-500/30 transition"
+                                  title="Save Details"
+                                >
+                                  <Save className="h-3.5 w-3.5" />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleDeleteNominee(nom.id)}
+                                  className="rounded-lg border border-white/[0.1] bg-[#171720] p-2 text-zinc-400 hover:border-rose-400/40 hover:text-rose-300 transition"
+                                  title="Delete"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Optional Eligibility Note Row */}
+                            <div className="flex items-center gap-2 pl-1">
+                              <input
+                                type="text"
+                                maxLength={280}
+                                value={noteVal}
+                                onChange={(e) =>
+                                  setNomineeNotes((prev) => ({
+                                    ...prev,
+                                    [nom.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Optional admin eligibility note / disqualification reason..."
+                                className="h-7 flex-1 rounded border border-white/[0.08] bg-[#14141C] px-2.5 text-[11px] text-zinc-300 placeholder:text-zinc-600 focus:border-gold-400/50 focus:outline-none"
+                              />
+                              {noteDirty && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    handleSetNomineeEligibility(
+                                      nom.id,
+                                      nom.eligibility_status ?? "ELIGIBLE"
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded border border-gold-400/40 bg-gold-500/15 px-2.5 py-1 text-[10px] font-semibold text-gold-300 hover:bg-gold-500/25"
+                                >
+                                  <Save className="h-2.5 w-2.5" />
+                                  Save Note
+                                </button>
+                              )}
                             </div>
                           </div>
                         );

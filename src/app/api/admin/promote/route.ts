@@ -2,33 +2,55 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { upgradeDiscordAvatarUrl } from "@/lib/utils";
-import type { Category, Nomination, ServerMember } from "@/types/database";
+import type {
+  Category,
+  Nomination,
+  NominationReview,
+  OfficialNominee,
+  ServerMember,
+} from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
 async function upsertOfficialNomineeWithApprovalFallback(
   admin: ReturnType<typeof createAdminSupabaseClient>,
   row: Record<string, unknown>,
+  isApproved: boolean,
   onConflict: string
-): Promise<{ ok: boolean; missingApprovalColumn: boolean }> {
-  const withApproval = { ...row, is_approved: false };
+): Promise<{ ok: boolean; missingMigration: boolean }> {
+  const withFields = {
+    ...row,
+    is_approved: isApproved,
+    eligibility_status: "ELIGIBLE",
+  };
   const { error } = await admin
     .from("official_nominees")
-    .upsert(withApproval, { onConflict });
+    .upsert(withFields, { onConflict });
 
   if (!error) {
-    return { ok: true, missingApprovalColumn: false };
+    return { ok: true, missingMigration: false };
   }
 
-  // Postgres 42703: column is_approved does not exist yet in an unmigrated DB
-  if (error.code === "42703" || error.message.includes("is_approved")) {
-    const retry = await admin
+  if (
+    error.code === "42703" ||
+    error.message.includes("eligibility_status") ||
+    error.message.includes("is_approved")
+  ) {
+    const retryWithApproval = await admin
+      .from("official_nominees")
+      .upsert({ ...row, is_approved: isApproved }, { onConflict });
+
+    if (!retryWithApproval.error) {
+      return { ok: true, missingMigration: true };
+    }
+
+    const retryBase = await admin
       .from("official_nominees")
       .upsert(row, { onConflict });
-    return { ok: !retry.error, missingApprovalColumn: true };
+    return { ok: !retryBase.error, missingMigration: true };
   }
 
-  return { ok: false, missingApprovalColumn: false };
+  return { ok: false, missingMigration: false };
 }
 
 async function promoteForCategory(
@@ -36,9 +58,12 @@ async function promoteForCategory(
   cat: Category,
   nominations: Nomination[],
   memberMap: Map<string, ServerMember>,
+  ineligibleKeys: Set<string>,
+  existingByCatKey: Map<string, OfficialNominee>,
   topN: number
-): Promise<{ promoted: number; missingApprovalColumn: boolean }> {
-  let missingApprovalColumn = false;
+): Promise<{ promoted: number; skippedIneligible: number; missingMigration: boolean }> {
+  let missingMigration = false;
+  let skippedIneligible = 0;
 
   if (cat.category_type === "MEMBER") {
     const votersByTarget = new Map<string, Set<string>>();
@@ -49,15 +74,25 @@ async function promoteForCategory(
         votersByTarget.set(n.target_discord_id, set);
       }
     }
-    const ranked = Array.from(votersByTarget.entries())
+    const eligibleRanked = Array.from(votersByTarget.entries())
       .map(([id, set]) => [id, set.size] as [string, number])
       .sort((a, b) => b[1] - a[1])
+      .filter(([id]) => {
+        if (ineligibleKeys.has(`${cat.id}:${id}`)) {
+          skippedIneligible++;
+          return false;
+        }
+        return true;
+      })
       .slice(0, topN);
 
     let promoted = 0;
-    for (let idx = 0; idx < ranked.length; idx++) {
-      const [discordId, count] = ranked[idx];
+    for (let idx = 0; idx < eligibleRanked.length; idx++) {
+      const [discordId, count] = eligibleRanked[idx];
       const m = memberMap.get(discordId);
+      const existing = existingByCatKey.get(`${cat.id}:${discordId}`);
+      const keepApproved = existing?.is_approved === true;
+
       const res = await upsertOfficialNomineeWithApprovalFallback(
         admin,
         {
@@ -72,12 +107,13 @@ async function promoteForCategory(
           nomination_count: count,
           sort_order: idx + 1,
         },
+        keepApproved,
         "category_id,target_discord_id"
       );
-      if (res.missingApprovalColumn) missingApprovalColumn = true;
+      if (res.missingMigration) missingMigration = true;
       if (res.ok) promoted++;
     }
-    return { promoted, missingApprovalColumn };
+    return { promoted, skippedIneligible, missingMigration };
   }
 
   if (cat.category_type === "DUO") {
@@ -102,19 +138,29 @@ async function promoteForCategory(
       }
     }
 
-    const ranked = Array.from(counts.entries())
+    const eligibleRanked = Array.from(counts.entries())
       .map(
         ([pairKey, info]) =>
           [pairKey, { m1: info.m1, m2: info.m2, count: info.voters.size }] as const
       )
       .sort((a, b) => b[1].count - a[1].count)
+      .filter(([pairKey]) => {
+        if (ineligibleKeys.has(`${cat.id}:${pairKey}`)) {
+          skippedIneligible++;
+          return false;
+        }
+        return true;
+      })
       .slice(0, topN);
 
     let promoted = 0;
-    for (let idx = 0; idx < ranked.length; idx++) {
-      const [pairKey, info] = ranked[idx];
+    for (let idx = 0; idx < eligibleRanked.length; idx++) {
+      const [pairKey, info] = eligibleRanked[idx];
       const mem1 = memberMap.get(info.m1);
       const mem2 = memberMap.get(info.m2);
+      const existing = existingByCatKey.get(`${cat.id}:${pairKey}`);
+      const keepApproved = existing?.is_approved === true;
+
       const res = await upsertOfficialNomineeWithApprovalFallback(
         admin,
         {
@@ -134,15 +180,16 @@ async function promoteForCategory(
           nomination_count: info.count,
           sort_order: idx + 1,
         },
+        keepApproved,
         "category_id,duo_pair_key"
       );
-      if (res.missingApprovalColumn) missingApprovalColumn = true;
+      if (res.missingMigration) missingMigration = true;
       if (res.ok) promoted++;
     }
-    return { promoted, missingApprovalColumn };
+    return { promoted, skippedIneligible, missingMigration };
   }
 
-  return { promoted: 0, missingApprovalColumn: false };
+  return { promoted: 0, skippedIneligible: 0, missingMigration: false };
 }
 
 export async function POST(request: NextRequest) {
@@ -158,12 +205,19 @@ export async function POST(request: NextRequest) {
 
   const admin = createAdminSupabaseClient();
 
-  const [{ data: categories }, { data: nominations }, { data: members }] =
-    await Promise.all([
-      admin.from("categories").select("*").order("sort_order", { ascending: true }),
-      admin.from("nominations").select("*"),
-      admin.from("server_members").select("*"),
-    ]);
+  const [
+    { data: categories },
+    { data: nominations },
+    { data: members },
+    { data: existingOfficial },
+    reviewsRes,
+  ] = await Promise.all([
+    admin.from("categories").select("*").order("sort_order", { ascending: true }),
+    admin.from("nominations").select("*"),
+    admin.from("server_members").select("*"),
+    admin.from("official_nominees").select("*"),
+    admin.from("nomination_reviews").select("*"),
+  ]);
 
   const catList = (categories as Category[] | null) ?? [];
   const nomList = (nominations as Nomination[] | null) ?? [];
@@ -172,8 +226,29 @@ export async function POST(request: NextRequest) {
     memberMap.set(m.discord_id, m);
   }
 
+  const ineligibleKeys = new Set<string>();
+  const existingByCatKey = new Map<string, OfficialNominee>();
+
+  for (const r of (reviewsRes.data as NominationReview[] | null) ?? []) {
+    if (r.eligibility_status === "INELIGIBLE") {
+      ineligibleKeys.add(`${r.category_id}:${r.candidate_key}`);
+    }
+  }
+  for (const off of (existingOfficial as OfficialNominee[] | null) ?? []) {
+    const key = off.target_discord_id ?? off.duo_pair_key;
+    if (key) {
+      existingByCatKey.set(`${off.category_id}:${key}`, off);
+      if (off.eligibility_status === "INELIGIBLE") {
+        ineligibleKeys.add(`${off.category_id}:${key}`);
+      }
+    }
+  }
+
   let totalPromoted = 0;
-  let missingApprovalColumn = false;
+  let totalSkippedIneligible = 0;
+  let missingMigration = Boolean(
+    reviewsRes.error && reviewsRes.error.code === "42P01"
+  );
 
   if (autoAllMembers) {
     const targets = catList.filter(
@@ -185,16 +260,20 @@ export async function POST(request: NextRequest) {
         cat,
         nomList,
         memberMap,
+        ineligibleKeys,
+        existingByCatKey,
         topN
       );
       totalPromoted += res.promoted;
-      if (res.missingApprovalColumn) missingApprovalColumn = true;
+      totalSkippedIneligible += res.skippedIneligible;
+      if (res.missingMigration) missingMigration = true;
     }
     return NextResponse.json({
       promoted_count: totalPromoted,
+      skipped_ineligible: totalSkippedIneligible,
       categories_processed: targets.length,
-      migration_warning: missingApprovalColumn
-        ? "Run supabase/migrations/2026_add_nominee_approval.sql in Supabase SQL Editor to enable explicit is_approved gating."
+      migration_warning: missingMigration
+        ? "Run supabase/migrations/2026_voting_lifecycle_and_tickets.sql in Supabase SQL Editor to enable full eligibility & deployment tracking."
         : null,
     });
   }
@@ -211,12 +290,21 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Category not found" }, { status: 404 });
   }
 
-  const res = await promoteForCategory(admin, cat, nomList, memberMap, topN);
+  const res = await promoteForCategory(
+    admin,
+    cat,
+    nomList,
+    memberMap,
+    ineligibleKeys,
+    existingByCatKey,
+    topN
+  );
   return NextResponse.json({
     promoted_count: res.promoted,
+    skipped_ineligible: res.skippedIneligible,
     category_id: cat.id,
-    migration_warning: res.missingApprovalColumn
-      ? "Run supabase/migrations/2026_add_nominee_approval.sql in Supabase SQL Editor to enable explicit is_approved gating."
+    migration_warning: res.missingMigration || missingMigration
+      ? "Run supabase/migrations/2026_voting_lifecycle_and_tickets.sql in Supabase SQL Editor to enable full eligibility & deployment tracking."
       : null,
   });
 }

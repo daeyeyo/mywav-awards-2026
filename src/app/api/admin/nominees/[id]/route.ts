@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import {
+  MAX_APPROVED_NOMINEES_PER_CATEGORY,
+  normalizeCustomValue,
+} from "@/lib/constants";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import type { EligibilityStatus, OfficialNominee } from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +24,23 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
 
+  const admin = createAdminSupabaseClient();
+  const { data: existingRow, error: fetchErr } = await admin
+    .from("official_nominees")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (fetchErr) {
+    return NextResponse.json({ error: fetchErr.message }, { status: 500 });
+  }
+  if (!existingRow) {
+    return NextResponse.json({ error: "Nominee not found" }, { status: 404 });
+  }
+
+  const existing = existingRow as OfficialNominee;
   const updates: Record<string, unknown> = {};
+
   if (typeof body.display_name === "string" && body.display_name.trim()) {
     updates.display_name = body.display_name.trim();
   }
@@ -51,11 +72,51 @@ export async function PATCH(
   if (body.sort_order !== undefined && Number.isFinite(Number(body.sort_order))) {
     updates.sort_order = Number(body.sort_order);
   }
-  if (typeof body.is_approved === "boolean") {
+
+  let nextEligibility: EligibilityStatus =
+    existing.eligibility_status ?? "ELIGIBLE";
+  if (body.eligibility_status !== undefined) {
+    const raw = String(body.eligibility_status).toUpperCase();
+    if (raw !== "ELIGIBLE" && raw !== "INELIGIBLE") {
+      return NextResponse.json(
+        { error: "eligibility_status must be ELIGIBLE or INELIGIBLE" },
+        { status: 400 }
+      );
+    }
+    nextEligibility = raw;
+    updates.eligibility_status = raw;
+  }
+
+  if (body.eligibility_note !== undefined) {
+    updates.eligibility_note =
+      typeof body.eligibility_note === "string" && body.eligibility_note.trim()
+        ? body.eligibility_note.trim().slice(0, 280)
+        : null;
+  }
+
+  if (nextEligibility === "INELIGIBLE") {
+    updates.is_approved = false;
+  } else if (typeof body.is_approved === "boolean") {
+    if (body.is_approved) {
+      const { count } = await admin
+        .from("official_nominees")
+        .select("*", { count: "exact", head: true })
+        .eq("category_id", existing.category_id)
+        .eq("is_approved", true)
+        .neq("id", id);
+
+      if ((count ?? 0) >= MAX_APPROVED_NOMINEES_PER_CATEGORY) {
+        return NextResponse.json(
+          {
+            error: `Maximum ${MAX_APPROVED_NOMINEES_PER_CATEGORY} approved finalists per category.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
     updates.is_approved = body.is_approved;
   }
 
-  const admin = createAdminSupabaseClient();
   const { data, error } = await admin
     .from("official_nominees")
     .update(updates)
@@ -65,6 +126,31 @@ export async function PATCH(
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  if (body.eligibility_status !== undefined || body.eligibility_note !== undefined) {
+    const candidateKey =
+      existing.target_discord_id ??
+      existing.duo_pair_key ??
+      (existing.nominee_type === "CUSTOM"
+        ? normalizeCustomValue(existing.display_name)
+        : null);
+
+    if (candidateKey) {
+      await admin.from("nomination_reviews").upsert(
+        {
+          category_id: existing.category_id,
+          candidate_key: candidateKey,
+          eligibility_status: nextEligibility,
+          eligibility_note:
+            (updates.eligibility_note as string | null | undefined) ??
+            existing.eligibility_note ??
+            null,
+          reviewed_by: session.discordId,
+        },
+        { onConflict: "category_id,candidate_key" }
+      );
+    }
   }
 
   return NextResponse.json({ nominee: data });

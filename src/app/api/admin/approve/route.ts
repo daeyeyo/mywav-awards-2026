@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { MAX_APPROVED_NOMINEES_PER_CATEGORY } from "@/lib/constants";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import type { Category, OfficialNominee } from "@/types/database";
 
 export const dynamic = "force-dynamic";
+
+const MIGRATION_WARNING =
+  "Run supabase/migrations/2026_voting_lifecycle_and_tickets.sql in Supabase SQL Editor.";
 
 export async function POST(request: NextRequest) {
   const session = await getSessionContext();
@@ -21,6 +26,52 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "nominee_id required" }, { status: 400 });
     }
 
+    const { data: existing, error: fetchErr } = await admin
+      .from("official_nominees")
+      .select("*")
+      .eq("id", nomineeId)
+      .maybeSingle();
+
+    if (fetchErr) {
+      return NextResponse.json({ error: fetchErr.message }, { status: 500 });
+    }
+    if (!existing) {
+      return NextResponse.json({ error: "Nominee not found." }, { status: 404 });
+    }
+
+    const nominee = existing as OfficialNominee;
+
+    if (isApproved) {
+      if (nominee.eligibility_status === "INELIGIBLE") {
+        return NextResponse.json(
+          {
+            error:
+              "Ineligible nominees cannot be approved for voting. Mark them Eligible first.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const { count: otherApprovedCount, error: countErr } = await admin
+        .from("official_nominees")
+        .select("*", { count: "exact", head: true })
+        .eq("category_id", nominee.category_id)
+        .eq("is_approved", true)
+        .neq("id", nomineeId);
+
+      if (countErr) {
+        return NextResponse.json({ error: countErr.message }, { status: 500 });
+      }
+      if ((otherApprovedCount ?? 0) >= MAX_APPROVED_NOMINEES_PER_CATEGORY) {
+        return NextResponse.json(
+          {
+            error: `Maximum ${MAX_APPROVED_NOMINEES_PER_CATEGORY} approved finalists per category. Unapprove another finalist first.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
     const { data, error } = await admin
       .from("official_nominees")
       .update({ is_approved: isApproved })
@@ -30,13 +81,7 @@ export async function POST(request: NextRequest) {
 
     if (error) {
       if (error.code === "42703" || error.message.includes("is_approved")) {
-        return NextResponse.json(
-          {
-            error:
-              "Database migration required: run supabase/migrations/2026_add_nominee_approval.sql in Supabase SQL Editor.",
-          },
-          { status: 400 }
-        );
+        return NextResponse.json({ error: MIGRATION_WARNING }, { status: 400 });
       }
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
@@ -51,76 +96,249 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid category_id" }, { status: 400 });
     }
 
-    const { data, error } = await admin
-      .from("official_nominees")
-      .update({ is_approved: isApproved })
-      .eq("category_id", categoryId)
-      .select("id");
+    if (!isApproved) {
+      const { data, error } = await admin
+        .from("official_nominees")
+        .update({ is_approved: false })
+        .eq("category_id", categoryId)
+        .select("id");
 
-    if (error) {
-      if (error.code === "42703" || error.message.includes("is_approved")) {
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+      return NextResponse.json({
+        updated_count: data?.length ?? 0,
+        category_id: categoryId,
+        is_approved: false,
+      });
+    }
+
+    const { data: catNominees, error: fetchErr } = await admin
+      .from("official_nominees")
+      .select("*")
+      .eq("category_id", categoryId)
+      .order("sort_order", { ascending: true })
+      .order("nomination_count", { ascending: false });
+
+    if (fetchErr) {
+      return NextResponse.json({ error: fetchErr.message }, { status: 500 });
+    }
+
+    const list = (catNominees as OfficialNominee[] | null) ?? [];
+    const eligible = list.filter((n) => n.eligibility_status !== "INELIGIBLE");
+    const topIds = eligible
+      .slice(0, MAX_APPROVED_NOMINEES_PER_CATEGORY)
+      .map((n) => n.id);
+
+    if (topIds.length === 0) {
+      return NextResponse.json(
+        {
+          error:
+            "No eligible nominees found in this category to approve into the Top 5.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const restIds = list.filter((n) => !topIds.includes(n.id)).map((n) => n.id);
+
+    if (restIds.length > 0) {
+      const { error: unapproveErr } = await admin
+        .from("official_nominees")
+        .update({ is_approved: false })
+        .in("id", restIds);
+      if (unapproveErr) {
         return NextResponse.json(
-          {
-            error:
-              "Database migration required: run supabase/migrations/2026_add_nominee_approval.sql in Supabase SQL Editor.",
-          },
-          { status: 400 }
+          { error: unapproveErr.message },
+          { status: 500 }
         );
       }
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    const { error: approveErr } = await admin
+      .from("official_nominees")
+      .update({ is_approved: true })
+      .in("id", topIds);
+
+    if (approveErr) {
+      return NextResponse.json({ error: approveErr.message }, { status: 500 });
     }
 
     return NextResponse.json({
-      updated_count: data?.length ?? 0,
+      updated_count: topIds.length,
       category_id: categoryId,
-      is_approved: isApproved,
+      is_approved: true,
     });
   }
 
-  if (action === "approve_all_and_open_voting") {
-    const approvePending = body?.approve_pending !== false;
-    let migrationWarning: string | null = null;
+  if (action === "approve_top_5_all") {
+    const { data: allNominees, error: fetchErr } = await admin
+      .from("official_nominees")
+      .select("*")
+      .order("category_id", { ascending: true })
+      .order("sort_order", { ascending: true })
+      .order("nomination_count", { ascending: false });
 
-    if (approvePending) {
-      const { error: approveErr } = await admin
-        .from("official_nominees")
-        .update({ is_approved: true })
-        .eq("is_approved", false);
+    if (fetchErr) {
+      return NextResponse.json({ error: fetchErr.message }, { status: 500 });
+    }
 
-      if (approveErr) {
-        if (
-          approveErr.code === "42703" ||
-          approveErr.message.includes("is_approved")
-        ) {
-          migrationWarning =
-            "Note: Run supabase/migrations/2026_add_nominee_approval.sql to enable per-nominee approval tracking.";
+    const byCat = new Map<number, OfficialNominee[]>();
+    for (const n of (allNominees as OfficialNominee[] | null) ?? []) {
+      const arr = byCat.get(n.category_id) ?? [];
+      arr.push(n);
+      byCat.set(n.category_id, arr);
+    }
+
+    const approveIds: string[] = [];
+    const unapproveIds: string[] = [];
+    let categoriesReady = 0;
+
+    for (const [, list] of byCat) {
+      const top5Ids = new Set(
+        list
+          .filter((n) => n.eligibility_status !== "INELIGIBLE")
+          .slice(0, MAX_APPROVED_NOMINEES_PER_CATEGORY)
+          .map((n) => n.id)
+      );
+      if (top5Ids.size > 0) categoriesReady++;
+      for (const n of list) {
+        if (top5Ids.has(n.id)) {
+          approveIds.push(n.id);
         } else {
-          return NextResponse.json(
-            { error: approveErr.message },
-            { status: 500 }
-          );
+          unapproveIds.push(n.id);
         }
       }
     }
 
-    // Verify at least 1 approved nominee exists before opening Phase 2 Voting
-    const { data: allNominees, error: nomCountErr } = await admin
-      .from("official_nominees")
-      .select("id, is_approved");
-
-    if (nomCountErr) {
-      return NextResponse.json({ error: nomCountErr.message }, { status: 500 });
+    if (unapproveIds.length > 0) {
+      const { error: unErr } = await admin
+        .from("official_nominees")
+        .update({ is_approved: false })
+        .in("id", unapproveIds);
+      if (unErr) {
+        return NextResponse.json({ error: unErr.message }, { status: 500 });
+      }
     }
 
-    const approvedList = (allNominees ?? []).filter(
-      (n: { id: string; is_approved?: boolean }) => n.is_approved !== false
-    );
+    if (approveIds.length > 0) {
+      const { error: appErr } = await admin
+        .from("official_nominees")
+        .update({ is_approved: true })
+        .in("id", approveIds);
+      if (appErr) {
+        return NextResponse.json({ error: appErr.message }, { status: 500 });
+      }
+    }
 
-    if (approvedList.length === 0) {
+    return NextResponse.json({
+      approved_count: approveIds.length,
+      categories_ready: categoriesReady,
+    });
+  }
+
+  if (action === "deploy_voting" || action === "approve_all_and_open_voting") {
+    const allowPartial = Boolean(body?.allow_partial);
+
+    const [{ data: categories, error: catErr }, { data: allNominees, error: nomErr }] =
+      await Promise.all([
+        admin.from("categories").select("*").order("sort_order", { ascending: true }),
+        admin
+          .from("official_nominees")
+          .select("*")
+          .order("category_id", { ascending: true })
+          .order("sort_order", { ascending: true }),
+      ]);
+
+    if (catErr) {
+      return NextResponse.json({ error: catErr.message }, { status: 500 });
+    }
+    if (nomErr) {
+      return NextResponse.json({ error: nomErr.message }, { status: 500 });
+    }
+
+    const catList = (categories as Category[] | null) ?? [];
+    const nomList = (allNominees as OfficialNominee[] | null) ?? [];
+
+    const invalidApproved = nomList.filter(
+      (n) => n.is_approved === true && n.eligibility_status === "INELIGIBLE"
+    );
+    if (invalidApproved.length > 0) {
       return NextResponse.json(
         {
           error:
-            "Approve at least 1 finalist before opening Phase 2 Voting.",
+            "One or more approved nominees are marked Ineligible. Unapprove them or mark them Eligible before deploying voting.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const approvedByCat = new Map<number, OfficialNominee[]>();
+    for (const n of nomList) {
+      if (n.is_approved === true && n.eligibility_status !== "INELIGIBLE") {
+        const arr = approvedByCat.get(n.category_id) ?? [];
+        arr.push(n);
+        approvedByCat.set(n.category_id, arr);
+      }
+    }
+
+    for (const [catId, list] of approvedByCat) {
+      if (list.length > MAX_APPROVED_NOMINEES_PER_CATEGORY) {
+        const cat = catList.find((c) => c.id === catId);
+        return NextResponse.json(
+          {
+            error: `Category "${cat?.name ?? catId}" has ${list.length} approved nominees (maximum is ${MAX_APPROVED_NOMINEES_PER_CATEGORY}).`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    const totalApproved = Array.from(approvedByCat.values()).reduce(
+      (sum, arr) => sum + arr.length,
+      0
+    );
+    if (totalApproved === 0) {
+      return NextResponse.json(
+        {
+          error:
+            "Approve up to Top 5 eligible finalists per category before deploying Voting.",
+        },
+        { status: 400 }
+      );
+    }
+
+    let categoriesWithFive = 0;
+    let categoriesPartial = 0;
+    let categoriesEmpty = 0;
+    const incompleteCategoryNames: string[] = [];
+
+    for (const cat of catList) {
+      const count = (approvedByCat.get(cat.id) ?? []).length;
+      if (count === MAX_APPROVED_NOMINEES_PER_CATEGORY) {
+        categoriesWithFive++;
+      } else if (count > 0) {
+        categoriesPartial++;
+        incompleteCategoryNames.push(`${cat.name} (${count}/5)`);
+      } else {
+        categoriesEmpty++;
+        incompleteCategoryNames.push(`${cat.name} (0/5)`);
+      }
+    }
+
+    if (categoriesWithFive < catList.length && !allowPartial) {
+      return NextResponse.json(
+        {
+          error: `${catList.length - categoriesWithFive} categories do not yet have all 5 approved finalists (${categoriesWithFive}/${catList.length} complete). Confirm partial deployment or approve the remaining Top 5 finalists first.`,
+          requires_confirmation: true,
+          readiness: {
+            total_categories: catList.length,
+            categories_with_five: categoriesWithFive,
+            categories_partial: categoriesPartial,
+            categories_empty: categoriesEmpty,
+            total_approved: totalApproved,
+            incomplete_category_names: incompleteCategoryNames,
+          },
         },
         { status: 400 }
       );
@@ -129,6 +347,9 @@ export async function POST(request: NextRequest) {
     const settingsUpdate: Record<string, unknown> = {
       id: 1,
       current_phase: "PHASE_3_VOTING",
+      voting_deployed: true,
+      voting_deployed_at: new Date().toISOString(),
+      voting_deployed_by: session.discordId,
     };
     if (body?.phase_end_at !== undefined) {
       settingsUpdate.phase_end_at = body.phase_end_at || null;
@@ -144,14 +365,48 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (settingsErr) {
+      if (
+        settingsErr.code === "42703" ||
+        settingsErr.message.includes("voting_deployed")
+      ) {
+        return NextResponse.json({ error: MIGRATION_WARNING }, { status: 400 });
+      }
       return NextResponse.json({ error: settingsErr.message }, { status: 500 });
     }
 
     return NextResponse.json({
       settings,
-      approved_count: approvedList.length,
-      migration_warning: migrationWarning,
+      approved_count: totalApproved,
+      categories_with_five: categoriesWithFive,
+      total_categories: catList.length,
     });
+  }
+
+  if (action === "undeploy_voting") {
+    const { data: settings, error: settingsErr } = await admin
+      .from("site_settings")
+      .upsert(
+        {
+          id: 1,
+          voting_deployed: false,
+          current_phase: "PHASE_2_SHORTLISTING",
+        },
+        { onConflict: "id" }
+      )
+      .select("*")
+      .single();
+
+    if (settingsErr) {
+      if (
+        settingsErr.code === "42703" ||
+        settingsErr.message.includes("voting_deployed")
+      ) {
+        return NextResponse.json({ error: MIGRATION_WARNING }, { status: 400 });
+      }
+      return NextResponse.json({ error: settingsErr.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ settings });
   }
 
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });

@@ -9,9 +9,10 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        obsidian: "#09090E",
-        surface: "#10101A",
-        "surface-elevated": "#161625",
+        obsidian: "#0B0B0F",
+        surface: "#121218",
+        "surface-elevated": "#171720",
+        "surface-muted": "#1A1A24",
         gold: {
           300: "#F5DF96",
           400: "#E5C358",
@@ -20,27 +21,33 @@ const config: Config = {
         },
       },
       fontFamily: {
-        sans: ["var(--font-jakarta)", "var(--font-inter)", "system-ui", "sans-serif"],
+        sans: ["var(--font-dm-sans)", "system-ui", "sans-serif"],
         display: ["var(--font-jakarta)", "system-ui", "sans-serif"],
-        body: ["var(--font-inter)", "system-ui", "sans-serif"],
+        body: ["var(--font-dm-sans)", "system-ui", "sans-serif"],
+        mono: [
+          "var(--font-mono)",
+          "ui-monospace",
+          "SFMono-Regular",
+          "monospace",
+        ],
       },
       keyframes: {
         shimmer: {
           "0%": { backgroundPosition: "-200% 0" },
           "100%": { backgroundPosition: "200% 0" },
         },
-        "cosmo-holo": {
+        "awards-shimmer": {
           "0%, 100%": { backgroundPosition: "0% 50%" },
           "50%": { backgroundPosition: "100% 50%" },
         },
         "pulse-glow": {
-          "0%, 100%": { boxShadow: "0 0 20px rgba(212, 175, 55, 0.2)" },
-          "50%": { boxShadow: "0 0 36px rgba(212, 175, 55, 0.5)" },
+          "0%, 100%": { boxShadow: "0 0 18px rgba(212, 175, 55, 0.16)" },
+          "50%": { boxShadow: "0 0 32px rgba(212, 175, 55, 0.36)" },
         },
       },
       animation: {
         shimmer: "shimmer 3.5s linear infinite",
-        "cosmo-holo": "cosmo-holo 6s ease infinite",
+        "awards-shimmer": "awards-shimmer 7s ease infinite",
         "pulse-glow": "pulse-glow 2.5s ease-in-out infinite",
       },
     },

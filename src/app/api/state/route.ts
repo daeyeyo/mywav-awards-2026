@@ -5,6 +5,8 @@ import {
   getEffectivePhase,
   getMytDateString,
   getNextMytMidnightIso,
+  isVotingDeployed,
+  isVotingLive,
 } from "@/lib/time";
 import { CATEGORIES_SEED } from "@/lib/categories-seed";
 import type { SiteSettings } from "@/types/database";
@@ -21,6 +23,9 @@ export async function GET() {
       current_phase: "PHASE_1_NOMINATION",
       phase_end_at: null,
       auto_transition: false,
+      voting_deployed: false,
+      voting_deployed_at: null,
+      voting_deployed_by: null,
       show_live_percentages: true,
       ceremony_title: "MYWAV Awards 2026",
       announcement_banner: "Configure Supabase env variables to connect live data.",
@@ -29,6 +34,8 @@ export async function GET() {
     return NextResponse.json({
       settings: fallbackSettings,
       effective_phase: fallbackSettings.current_phase,
+      voting_deployed: false,
+      is_voting_live: false,
       server_now: now.toISOString(),
       today_myt: getMytDateString(now),
       next_myt_midnight: getNextMytMidnightIso(now),
@@ -48,6 +55,9 @@ export async function GET() {
     current_phase: "PHASE_1_NOMINATION",
     phase_end_at: null,
     auto_transition: false,
+    voting_deployed: false,
+    voting_deployed_at: null,
+    voting_deployed_by: null,
     show_live_percentages: true,
     ceremony_title: "MYWAV Awards 2026",
     announcement_banner: null,
@@ -57,6 +67,8 @@ export async function GET() {
   return NextResponse.json({
     settings,
     effective_phase: getEffectivePhase(settings, now),
+    voting_deployed: isVotingDeployed(settings),
+    is_voting_live: isVotingLive(settings, now),
     server_now: now.toISOString(),
     today_myt: getMytDateString(now),
     next_myt_midnight: getNextMytMidnightIso(now),

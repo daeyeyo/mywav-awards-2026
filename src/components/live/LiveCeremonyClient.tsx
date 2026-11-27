@@ -304,28 +304,28 @@ export function LiveCeremonyClient() {
   return (
     <div
       ref={stageRef}
-      className="relative flex min-h-screen w-full flex-col justify-between overflow-hidden bg-[#09090E] text-white select-none"
+      className="relative flex min-h-screen w-full flex-col justify-between overflow-hidden bg-[#0B0B0F] text-white select-none"
     >
       {/* Dramatic Stage Lighting */}
       <div className="pointer-events-none fixed inset-0">
         <div
           className={cn(
-            "absolute inset-0 transition-opacity duration-700 bg-[radial-gradient(ellipse_at_top,rgba(212,175,55,0.18)_0%,transparent_60%)]",
+            "absolute inset-0 transition-opacity duration-700 bg-[radial-gradient(ellipse_at_top,rgba(212,175,55,0.16)_0%,transparent_60%)]",
             stageStep === 2 ? "opacity-100 animate-pulse" : "opacity-75"
           )}
         />
         {stageStep === 3 && (
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(245,223,150,0.22)_0%,transparent_65%)]" />
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(245,223,150,0.18)_0%,transparent_65%)]" />
         )}
       </div>
 
       {/* Top Presenter HUD */}
       {!cleanMode ? (
-        <header className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 border-b border-white/10 bg-black/50 backdrop-blur-md">
+        <header className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-white/[0.09] bg-[#0B0B0F]/85 backdrop-blur-md">
           <div className="flex items-center gap-3">
             <Link
               href="/admin"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300 hover:text-white transition"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#14141C] px-3 py-1.5 text-xs text-zinc-300 hover:bg-[#1A1A24] hover:text-white transition"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Admin
@@ -336,17 +336,17 @@ export function LiveCeremonyClient() {
                 alt="MYWAV Stage Brand Lockup"
                 className="h-6 sm:h-7 w-auto object-contain"
               />
-              <div className="hidden sm:flex flex-col leading-tight border-l border-white/15 pl-3">
-                <span className="font-display text-xs font-extrabold tracking-wider cosmo-holo-text">
+              <div className="hidden sm:flex flex-col leading-tight border-l border-white/[0.12] pl-3">
+                <span className="font-display text-xs font-extrabold tracking-wider awards-shimmer-text">
                   MYWAV AWARDS 2026 · LIVE STAGE
                 </span>
-                <span className="text-[10px] uppercase tracking-[0.2em] text-slate-400">
+                <span className="text-[10px] uppercase tracking-[0.2em] text-zinc-400">
                   Malaysian WAV Community
                 </span>
               </div>
             </div>
             {effectivePhase !== "PHASE_5_CEREMONY" && (
-              <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+              <span className="rounded-full border border-amber-400/35 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
                 Rehearsal Mode
               </span>
             )}
@@ -354,7 +354,7 @@ export function LiveCeremonyClient() {
 
           {/* Quick Tier Filter + HUD Actions */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="hidden lg:flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-1">
+            <div className="hidden lg:flex items-center gap-1 rounded-lg border border-white/[0.09] bg-[#14141C] p-1">
               {(["ALL", "TIER_1", "TIER_2", "TIER_3"] as const).map((tf) => {
                 const label =
                   tf === "ALL" ? "All (24)" : TIER_META[tf].shortName;
@@ -376,10 +376,10 @@ export function LiveCeremonyClient() {
                       }
                     }}
                     className={cn(
-                      "rounded-lg px-2.5 py-1 text-[11px] font-semibold transition",
+                      "rounded-md px-2.5 py-1 text-[11px] font-semibold transition",
                       active
-                        ? "bg-gold-500/25 text-gold-200"
-                        : "text-slate-400 hover:text-white"
+                        ? "bg-gold-500/20 text-gold-200"
+                        : "text-zinc-400 hover:text-white"
                     )}
                   >
                     {label}
@@ -388,7 +388,7 @@ export function LiveCeremonyClient() {
               })}
             </div>
 
-            <span className="hidden sm:inline font-mono text-xs text-slate-400 mx-1">
+            <span className="hidden sm:inline font-mono text-xs tabular-nums text-zinc-400 mx-1">
               #{catIndex + 1}/{items.length} · {stepNames[stageStep]}
             </span>
 
@@ -396,10 +396,10 @@ export function LiveCeremonyClient() {
               type="button"
               onClick={() => setShowHostCue((prev) => !prev)}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs transition",
+                "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs transition",
                 showHostCue
                   ? "border-gold-400/40 bg-gold-500/15 text-gold-200"
-                  : "border-white/10 bg-white/[0.04] text-slate-300"
+                  : "border-white/[0.1] bg-[#14141C] text-zinc-300 hover:bg-[#1A1A24]"
               )}
               title="Toggle Host Cue / MC Prompt (H)"
             >
@@ -410,7 +410,7 @@ export function LiveCeremonyClient() {
             <button
               type="button"
               onClick={() => setCleanMode(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10 transition"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#14141C] px-3 py-1.5 text-xs text-zinc-200 hover:bg-[#1A1A24] transition"
               title="Clean Broadcast View for Screen Share (C)"
             >
               <EyeOff className="h-3.5 w-3.5" />
@@ -420,7 +420,7 @@ export function LiveCeremonyClient() {
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10 transition"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#14141C] px-3 py-1.5 text-xs text-zinc-200 hover:bg-[#1A1A24] transition"
               title="Jump to Category (G)"
             >
               <List className="h-3.5 w-3.5" />
@@ -430,7 +430,7 @@ export function LiveCeremonyClient() {
             <button
               type="button"
               onClick={toggleMute}
-              className="rounded-xl border border-white/10 bg-white/[0.04] p-2 text-slate-200 hover:bg-white/10 transition"
+              className="rounded-lg border border-white/[0.1] bg-[#14141C] p-2 text-zinc-200 hover:bg-[#1A1A24] transition"
               title="Mute / Unmute Audio (M)"
             >
               {muted ? (
@@ -443,7 +443,7 @@ export function LiveCeremonyClient() {
             <button
               type="button"
               onClick={toggleFullscreen}
-              className="rounded-xl border border-white/10 bg-white/[0.04] p-2 text-slate-200 hover:bg-white/10 transition"
+              className="rounded-lg border border-white/[0.1] bg-[#14141C] p-2 text-zinc-200 hover:bg-[#1A1A24] transition"
               title="Fullscreen (F)"
             >
               {isFullscreen ? (
@@ -460,7 +460,7 @@ export function LiveCeremonyClient() {
           <button
             type="button"
             onClick={() => setCleanMode(false)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-black/80 px-3 py-1.5 text-xs text-slate-200"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-black/80 px-3 py-1.5 text-xs text-zinc-200"
             title="Show Presenter Controls (C)"
           >
             <Eye className="h-3.5 w-3.5" />
@@ -471,9 +471,9 @@ export function LiveCeremonyClient() {
 
       {/* Admin-Only Host Cue / MC Prompt (Hidden in Clean Broadcast Mode) */}
       {!cleanMode && showHostCue && (
-        <div className="relative z-20 mx-auto mt-3 w-[calc(100%-3rem)] max-w-4xl rounded-xl border border-sky-400/30 bg-sky-950/40 backdrop-blur-md px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-sky-100">
+        <div className="relative z-20 mx-auto mt-3 w-[calc(100%-3rem)] max-w-4xl rounded-xl border border-sky-400/30 bg-sky-950/35 backdrop-blur-md px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-sky-100">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="rounded-md bg-sky-400/20 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-sky-300 shrink-0">
+            <span className="rounded bg-sky-400/20 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-sky-300 shrink-0">
               HOST MC CUE
             </span>
             <span className="truncate sm:whitespace-normal">{hostCueText}</span>
@@ -512,15 +512,15 @@ export function LiveCeremonyClient() {
                 {tierMeta.label}
               </div>
 
-              <div className="font-mono text-sm font-bold tracking-[0.35em] text-slate-400">
+              <div className="font-mono text-sm font-bold tabular-nums tracking-[0.35em] text-zinc-400">
                 CATEGORY #{String(current.category.sort_order).padStart(2, "0")}
               </div>
 
-              <h1 className="font-display text-5xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight cosmo-holo-text leading-tight">
+              <h1 className="font-display text-5xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight awards-shimmer-text leading-tight">
                 {current.category.name}
               </h1>
 
-              <p className="mx-auto max-w-2xl text-lg text-slate-300">
+              <p className="mx-auto max-w-2xl text-lg text-zinc-300">
                 {current.category.description}
               </p>
             </motion.div>
@@ -712,11 +712,11 @@ export function LiveCeremonyClient() {
                     )}
 
                     <div className="space-y-1">
-                      <h3 className="font-display text-4xl sm:text-5xl font-extrabold cosmo-holo-text">
+                      <h3 className="font-display text-4xl sm:text-5xl font-extrabold awards-shimmer-text">
                         {current.winner.display_name}
                       </h3>
                       {current.winner.subtitle && (
-                        <p className="text-base text-slate-300">
+                        <p className="text-base text-zinc-300">
                           {current.winner.subtitle}
                         </p>
                       )}
@@ -729,19 +729,19 @@ export function LiveCeremonyClient() {
                     )}
 
                     <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
-                      <div className="rounded-2xl border border-gold-400/40 bg-black/50 px-6 py-2.5">
-                        <span className="text-xs text-slate-400 mr-2">
+                      <div className="rounded-xl border border-gold-400/40 bg-[#0B0B0F]/75 px-6 py-2.5">
+                        <span className="text-xs text-zinc-400 mr-2">
                           Vote Share
                         </span>
-                        <span className="font-mono text-2xl font-extrabold text-gold-300">
+                        <span className="font-mono text-2xl font-extrabold tabular-nums text-gold-300">
                           {current.winner.vote_percentage.toFixed(1)}%
                         </span>
                       </div>
-                      <div className="rounded-2xl border border-white/10 bg-black/50 px-5 py-2.5">
-                        <span className="text-xs text-slate-400 mr-2">
+                      <div className="rounded-xl border border-white/[0.1] bg-[#0B0B0F]/75 px-5 py-2.5">
+                        <span className="text-xs text-zinc-400 mr-2">
                           Votes
                         </span>
-                        <span className="font-mono text-xl font-bold text-white">
+                        <span className="font-mono text-xl font-bold tabular-nums text-white">
                           {current.winner.vote_count} / {current.total_votes}
                         </span>
                       </div>
@@ -780,19 +780,19 @@ export function LiveCeremonyClient() {
 
       {/* Bottom Presenter Control Bar */}
       {!cleanMode && (
-        <footer className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 border-t border-white/10 bg-black/55 backdrop-blur-md">
+        <footer className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-t border-white/[0.09] bg-[#0B0B0F]/85 backdrop-blur-md">
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={goBack}
               disabled={catIndex === 0 && stageStep === 0}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-40 transition"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#14141C] px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-[#1A1A24] disabled:opacity-40 transition"
             >
               <ArrowLeft className="h-4 w-4" />
               Previous
             </button>
 
-            <div className="hidden md:flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-1">
+            <div className="hidden md:flex items-center gap-1 rounded-lg border border-white/[0.09] bg-[#14141C] p-1">
               {[
                 { step: 0 as StageStep, label: "Intro" },
                 { step: 1 as StageStep, label: "Nominees" },
@@ -804,10 +804,10 @@ export function LiveCeremonyClient() {
                   type="button"
                   onClick={() => setStageStep(s.step)}
                   className={cn(
-                    "inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition",
+                    "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition",
                     stageStep === s.step
-                      ? "bg-gold-500/25 text-gold-200"
-                      : "text-slate-400 hover:text-white"
+                      ? "bg-gold-500/20 text-gold-200"
+                      : "text-zinc-400 hover:text-white"
                   )}
                 >
                   {s.icon && <s.icon className="h-3 w-3" />}
@@ -817,24 +817,24 @@ export function LiveCeremonyClient() {
             </div>
           </div>
 
-          <div className="hidden xl:flex items-center gap-2 text-[11px] text-slate-400">
-            <kbd className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">
+          <div className="hidden xl:flex items-center gap-2 text-[11px] text-zinc-400">
+            <kbd className="rounded border border-white/10 bg-[#171720] px-1.5 py-0.5 text-zinc-200">
               Space / →
             </kbd>
             <span>Next</span>
-            <kbd className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">
+            <kbd className="rounded border border-white/10 bg-[#171720] px-1.5 py-0.5 text-zinc-200">
               H
             </kbd>
             <span>MC Cue</span>
-            <kbd className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">
+            <kbd className="rounded border border-white/10 bg-[#171720] px-1.5 py-0.5 text-zinc-200">
               C
             </kbd>
             <span>Clean</span>
-            <kbd className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">
+            <kbd className="rounded border border-white/10 bg-[#171720] px-1.5 py-0.5 text-zinc-200">
               F
             </kbd>
             <span>Fullscreen</span>
-            <kbd className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">
+            <kbd className="rounded border border-white/10 bg-[#171720] px-1.5 py-0.5 text-zinc-200">
               M
             </kbd>
             <span>Mute</span>
@@ -844,7 +844,7 @@ export function LiveCeremonyClient() {
             type="button"
             onClick={goForward}
             disabled={catIndex === items.length - 1 && stageStep === 3}
-            className="btn-gold inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs sm:text-sm"
+            className="btn-gold inline-flex items-center gap-2 rounded-lg px-5 py-2 text-xs sm:text-sm"
           >
             <span>
               {stageStep === 2
@@ -861,20 +861,20 @@ export function LiveCeremonyClient() {
       {/* Category Jump & Tier Filter Drawer */}
       {drawerOpen && (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-[#0E0E17] border-l border-white/15 p-5 overflow-y-auto space-y-4">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+          <div className="w-full max-w-md bg-[#111118] border-l border-white/[0.1] p-5 overflow-y-auto space-y-4">
+            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
               <div>
                 <h3 className="font-display text-base font-bold text-white">
                   Jump to Award Category
                 </h3>
-                <p className="text-[11px] text-slate-400">
+                <p className="font-mono text-[11px] tabular-nums text-zinc-400">
                   {revealedIds.length}/{items.length} revealed in this session
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
+                className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -890,7 +890,7 @@ export function LiveCeremonyClient() {
                     "rounded-lg border px-2.5 py-1 text-xs font-semibold transition",
                     tierFilter === tf
                       ? "border-gold-400/60 bg-gold-500/20 text-gold-200"
-                      : "border-white/10 bg-white/[0.03] text-slate-300"
+                      : "border-white/[0.1] bg-[#171720] text-zinc-300"
                   )}
                 >
                   {tf === "ALL" ? "All" : TIER_META[tf].shortName}
@@ -901,7 +901,7 @@ export function LiveCeremonyClient() {
             <button
               type="button"
               onClick={copyAllRevealedRecap}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-gold-400/40 bg-gold-500/15 px-3.5 py-2.5 text-xs font-bold text-gold-200 hover:bg-gold-500/25 transition"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-gold-400/40 bg-gold-500/15 px-3.5 py-2.5 text-xs font-bold text-gold-200 hover:bg-gold-500/25 transition"
             >
               {copiedId === "all" ? (
                 <>
@@ -916,7 +916,7 @@ export function LiveCeremonyClient() {
               )}
             </button>
 
-            <div className="space-y-1.5">
+            <div className="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.08] bg-[#0B0B0F]">
               {filteredItems.map((item) => {
                 const actualIdx = items.findIndex(
                   (i) => i.category.id === item.category.id
@@ -933,10 +933,10 @@ export function LiveCeremonyClient() {
                       setDrawerOpen(false);
                     }}
                     className={cn(
-                      "flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-xs transition",
+                      "flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs transition",
                       actualIdx === catIndex
-                        ? "border-gold-400/60 bg-gold-500/15 text-gold-200 font-semibold"
-                        : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.08]"
+                        ? "bg-gold-500/15 text-gold-200 font-semibold"
+                        : "text-zinc-300 hover:bg-white/[0.05]"
                     )}
                   >
                     <span className="truncate flex items-center gap-2">
@@ -948,7 +948,7 @@ export function LiveCeremonyClient() {
                         {item.category.name}
                       </span>
                     </span>
-                    <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                    <span className="font-mono text-[10px] tabular-nums text-zinc-400 shrink-0">
                       {item.total_votes} votes
                     </span>
                   </button>

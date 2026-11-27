@@ -2,9 +2,12 @@ import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { stringSimilarity } from "@/lib/constants";
+import { getMytDateString } from "@/lib/time";
 import type {
   Category,
+  EligibilityStatus,
   Nomination,
+  NominationReview,
   OfficialNominee,
   ServerMember,
 } from "@/types/database";
@@ -18,6 +21,7 @@ export async function GET() {
   }
 
   const admin = createAdminSupabaseClient();
+  const todayMyt = getMytDateString(new Date());
 
   const [
     { data: categories },
@@ -26,6 +30,8 @@ export async function GET() {
     { data: officialNominees },
     { count: memberCount },
     { count: voteCount },
+    reviewsRes,
+    ticketsRes,
   ] = await Promise.all([
     admin.from("categories").select("*").order("sort_order", { ascending: true }),
     admin.from("nominations").select("*"),
@@ -41,11 +47,33 @@ export async function GET() {
       .select("*", { count: "exact", head: true })
       .eq("is_bot", false),
     admin.from("votes").select("*", { count: "exact", head: true }),
+    admin.from("nomination_reviews").select("*"),
+    admin
+      .from("daily_vote_tickets")
+      .select("*", { count: "exact", head: true })
+      .eq("vote_date", todayMyt),
   ]);
+
+  const migrationNeeded =
+    Boolean(
+      reviewsRes.error &&
+        (reviewsRes.error.code === "42P01" ||
+          reviewsRes.error.message.includes("nomination_reviews"))
+    ) ||
+    Boolean(
+      ticketsRes.error &&
+        (ticketsRes.error.code === "42P01" ||
+          ticketsRes.error.message.includes("daily_vote_tickets"))
+    );
 
   const memberMap = new Map<string, ServerMember>();
   for (const m of (members as ServerMember[] | null) ?? []) {
     memberMap.set(m.discord_id, m);
+  }
+
+  const reviewMap = new Map<string, NominationReview>();
+  for (const r of (reviewsRes.data as NominationReview[] | null) ?? []) {
+    reviewMap.set(`${r.category_id}:${r.candidate_key}`, r);
   }
 
   const catList = (categories as Category[] | null) ?? [];
@@ -69,6 +97,8 @@ export async function GET() {
       count: number;
       reasons: string[];
       already_promoted: boolean;
+      eligibility_status: EligibilityStatus;
+      eligibility_note: string | null;
     }>
   > = {};
 
@@ -81,18 +111,31 @@ export async function GET() {
       count: number;
       reasons: string[];
       cluster_id: number;
+      eligibility_status: EligibilityStatus;
+      eligibility_note: string | null;
     }>
   > = {};
 
   const promotedKeysByCat = new Map<number, Set<string>>();
+  const officialByCatKey = new Map<string, OfficialNominee>();
   for (const off of officialList) {
     if (!promotedKeysByCat.has(off.category_id)) {
       promotedKeysByCat.set(off.category_id, new Set());
     }
     const set = promotedKeysByCat.get(off.category_id)!;
-    if (off.target_discord_id) set.add(off.target_discord_id);
-    if (off.duo_pair_key) set.add(off.duo_pair_key);
-    if (off.nominee_type === "CUSTOM") set.add(off.display_name.toLowerCase());
+    if (off.target_discord_id) {
+      set.add(off.target_discord_id);
+      officialByCatKey.set(`${off.category_id}:${off.target_discord_id}`, off);
+    }
+    if (off.duo_pair_key) {
+      set.add(off.duo_pair_key);
+      officialByCatKey.set(`${off.category_id}:${off.duo_pair_key}`, off);
+    }
+    if (off.nominee_type === "CUSTOM") {
+      const norm = off.display_name.trim().toLowerCase().replace(/\s+/g, " ");
+      set.add(norm);
+      officialByCatKey.set(`${off.category_id}:${norm}`, off);
+    }
   }
 
   for (const cat of catList) {
@@ -118,6 +161,13 @@ export async function GET() {
       memberTallies[cat.id] = Array.from(counts.entries())
         .map(([discordId, info]) => {
           const m = memberMap.get(discordId);
+          const rev = reviewMap.get(`${cat.id}:${discordId}`);
+          const off = officialByCatKey.get(`${cat.id}:${discordId}`);
+          const eligibilityStatus: EligibilityStatus =
+            rev?.eligibility_status ?? off?.eligibility_status ?? "ELIGIBLE";
+          const eligibilityNote =
+            rev?.eligibility_note ?? off?.eligibility_note ?? null;
+
           return {
             key: discordId,
             nominee_type: "MEMBER" as const,
@@ -132,9 +182,14 @@ export async function GET() {
             count: info.voters.size,
             reasons: info.reasons.slice(0, 5),
             already_promoted: promotedSet.has(discordId),
+            eligibility_status: eligibilityStatus,
+            eligibility_note: eligibilityNote,
           };
         })
-        .sort((a, b) => b.count - a.count || a.display_name.localeCompare(b.display_name));
+        .sort(
+          (a, b) =>
+            b.count - a.count || a.display_name.localeCompare(b.display_name)
+        );
     } else if (cat.category_type === "DUO") {
       const counts = new Map<
         string,
@@ -157,6 +212,13 @@ export async function GET() {
         .map(([pairKey, info]) => {
           const mem1 = memberMap.get(info.m1);
           const mem2 = memberMap.get(info.m2);
+          const rev = reviewMap.get(`${cat.id}:${pairKey}`);
+          const off = officialByCatKey.get(`${cat.id}:${pairKey}`);
+          const eligibilityStatus: EligibilityStatus =
+            rev?.eligibility_status ?? off?.eligibility_status ?? "ELIGIBLE";
+          const eligibilityNote =
+            rev?.eligibility_note ?? off?.eligibility_note ?? null;
+
           return {
             key: pairKey,
             nominee_type: "DUO" as const,
@@ -171,9 +233,14 @@ export async function GET() {
             count: info.voters.size,
             reasons: info.reasons.slice(0, 5),
             already_promoted: promotedSet.has(pairKey),
+            eligibility_status: eligibilityStatus,
+            eligibility_note: eligibilityNote,
           };
         })
-        .sort((a, b) => b.count - a.count || a.display_name.localeCompare(b.display_name));
+        .sort(
+          (a, b) =>
+            b.count - a.count || a.display_name.localeCompare(b.display_name)
+        );
     } else {
       const counts = new Map<
         string,
@@ -195,16 +262,30 @@ export async function GET() {
       }
 
       const items = Array.from(counts.entries())
-        .map(([norm, info]) => ({
-          custom_normalized: norm,
-          sample_labels: Array.from(info.labels),
-          count: info.voters.size,
-          reasons: info.reasons.slice(0, 5),
-          cluster_id: 0,
-        }))
-        .sort((a, b) => b.count - a.count || a.custom_normalized.localeCompare(b.custom_normalized));
+        .map(([norm, info]) => {
+          const rev = reviewMap.get(`${cat.id}:${norm}`);
+          const off = officialByCatKey.get(`${cat.id}:${norm}`);
+          const eligibilityStatus: EligibilityStatus =
+            rev?.eligibility_status ?? off?.eligibility_status ?? "ELIGIBLE";
+          const eligibilityNote =
+            rev?.eligibility_note ?? off?.eligibility_note ?? null;
 
-      // Assign similarity cluster IDs so likely duplicates appear near each other
+          return {
+            custom_normalized: norm,
+            sample_labels: Array.from(info.labels),
+            count: info.voters.size,
+            reasons: info.reasons.slice(0, 5),
+            cluster_id: 0,
+            eligibility_status: eligibilityStatus,
+            eligibility_note: eligibilityNote,
+          };
+        })
+        .sort(
+          (a, b) =>
+            b.count - a.count ||
+            a.custom_normalized.localeCompare(b.custom_normalized)
+        );
+
       let nextCluster = 1;
       for (let i = 0; i < items.length; i++) {
         if (items[i].cluster_id !== 0) continue;
@@ -237,7 +318,9 @@ export async function GET() {
       total_nominations: nomList.length,
       total_official_nominees: officialList.length,
       total_votes: voteCount ?? 0,
+      today_tickets_claimed: ticketsRes.count ?? 0,
     },
+    migration_needed: migrationNeeded,
     categories: catList,
     member_tallies: memberTallies,
     custom_tallies: customTallies,

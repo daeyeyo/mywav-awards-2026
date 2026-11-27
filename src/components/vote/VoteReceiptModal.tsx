@@ -15,6 +15,8 @@ interface VoteReceiptModalProps {
   open: boolean;
   onClose: () => void;
   ballot: DailyBallot;
+  ticketCode?: string | null;
+  totalCategories?: number;
   session: SessionContextData;
   daesangCategories: Category[];
   pickedNomineeByCategory: Record<number, OfficialNominee | undefined>;
@@ -24,6 +26,8 @@ export function VoteReceiptModal({
   open,
   onClose,
   ballot,
+  ticketCode,
+  totalCategories = 24,
   session,
   daesangCategories,
   pickedNomineeByCategory,
@@ -53,7 +57,7 @@ export function VoteReceiptModal({
       const dataUrl = await toPng(cardRef.current, {
         cacheBust: true,
         pixelRatio: 2,
-        backgroundColor: "#09090E",
+        backgroundColor: "#0B0B0F",
       });
       const link = document.createElement("a");
       link.download = `MYWAV-2026-Receipt-${ballot.vote_date}.png`;
@@ -75,7 +79,7 @@ export function VoteReceiptModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-white/15 bg-white/10 p-2 text-slate-200 hover:bg-white/20 transition"
+            className="rounded-lg border border-white/[0.12] bg-[#171720] p-2 text-zinc-200 hover:bg-[#1E1E2A] transition focus-ring"
           >
             <X className="h-4 w-4" />
           </button>
@@ -84,29 +88,29 @@ export function VoteReceiptModal({
         {/* Printable VIP Ballot Receipt Card */}
         <div
           ref={cardRef}
-          className="relative overflow-hidden rounded-3xl border border-gold-400/50 bg-[#0B0B13] p-6 text-white shadow-[0_25px_70px_rgba(212,175,55,0.22)]"
+          className="relative overflow-hidden rounded-2xl border border-gold-400/45 bg-[#0D0D12] p-6 text-white shadow-[0_25px_70px_rgba(212,175,55,0.18)]"
         >
-          {/* Decorative Metallic Header Strip */}
-          <div className="flex items-center justify-between border-b border-gold-400/25 pb-4">
+          {/* Header Strip */}
+          <div className="flex items-center justify-between border-b border-white/[0.1] pb-4">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-gold-400/50 bg-gold-500/20">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-gold-400/40 bg-[#171720]">
                 <img
                   src="/logos/mywav-icon.png"
                   alt="MYWAV Crest"
-                  className="h-7 w-7 object-contain"
+                  className="h-6 w-6 object-contain"
                 />
               </div>
               <div>
-                <div className="font-display text-lg font-extrabold tracking-tight text-gold-300">
+                <div className="font-display text-base font-extrabold tracking-tight text-gold-300">
                   MYWAV AWARDS 2026
                 </div>
-                <div className="text-[10px] uppercase tracking-[0.24em] text-slate-400">
+                <div className="text-[10px] uppercase tracking-[0.22em] text-zinc-400">
                   VIP OFFICIAL BALLOT PASS
                 </div>
               </div>
             </div>
-            <div className="text-right font-mono">
-              <div className="text-[10px] text-slate-400">MYT VOTE DATE</div>
+            <div className="text-right font-mono tabular-nums">
+              <div className="text-[10px] text-zinc-500">MYT VOTE DATE</div>
               <div className="text-xs font-bold text-white">
                 {ballot.vote_date}
               </div>
@@ -114,19 +118,19 @@ export function VoteReceiptModal({
           </div>
 
           {/* Voter Identity */}
-          <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-3.5">
+          <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-white/[0.09] bg-[#14141C] p-3.5">
             <div className="flex items-center gap-3 min-w-0">
               <img
                 src={proxiedAvatar}
                 alt={voterName}
                 crossOrigin="anonymous"
-                className="h-12 w-12 rounded-full object-cover border-2 border-gold-400/60 shrink-0"
+                className="h-11 w-11 rounded-full object-cover border-2 border-gold-400/60 shrink-0"
               />
               <div className="min-w-0">
                 <div className="font-display text-sm font-bold text-white truncate">
                   {voterName}
                 </div>
-                <div className="text-xs text-slate-400 truncate">
+                <div className="text-xs text-zinc-400 truncate">
                   {voterHandle}
                 </div>
               </div>
@@ -136,30 +140,35 @@ export function VoteReceiptModal({
               <div className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
                 VERIFIED VOTER
               </div>
-              <div className="mt-1 font-mono text-[10px] text-slate-400">
-                {ballot.categories_voted}/24 Categories
+              <div className="mt-1 font-mono text-[10px] tabular-nums text-zinc-400">
+                {ballot.categories_voted}/{totalCategories} Categories
               </div>
+              {ticketCode && (
+                <div className="mt-0.5 font-mono text-[9px] tabular-nums text-gold-300/90">
+                  {ticketCode}
+                </div>
+              )}
             </div>
           </div>
 
           {/* 7 Daesang Picks */}
           <div className="mt-5 space-y-2">
-            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.22em] text-gold-300">
+            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.2em] text-gold-300">
               <span>TIER 3 · 7 DAESANG PICKS</span>
-              <span className="font-mono text-slate-400">
+              <span className="font-mono tabular-nums text-zinc-400">
                 {ballot.receipt_code}
               </span>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.08] bg-[#121218]">
               {daesangCategories.map((cat) => {
                 const picked = pickedNomineeByCategory[cat.id];
                 return (
                   <div
                     key={cat.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2 text-xs"
+                    className="flex items-center justify-between gap-3 px-3.5 py-2 text-xs"
                   >
-                    <span className="text-slate-400 truncate max-w-[52%]">
+                    <span className="text-zinc-400 truncate max-w-[52%]">
                       {cat.name.replace("MYWAV: ", "").replace("MYWAV ", "")}
                     </span>
                     <span className="font-semibold text-gold-200 truncate text-right">
@@ -172,7 +181,7 @@ export function VoteReceiptModal({
           </div>
 
           {/* Ticket Footer */}
-          <div className="mt-5 flex items-center justify-between border-t border-dashed border-white/15 pt-3 text-[10px] font-mono text-slate-400">
+          <div className="mt-5 flex items-center justify-between border-t border-dashed border-white/[0.14] pt-3 text-[10px] font-mono text-zinc-400">
             <span>MALAYSIAN WAV COMMUNITY</span>
             <span className="text-gold-300">OFFICIAL STAMP · UTC+8</span>
           </div>

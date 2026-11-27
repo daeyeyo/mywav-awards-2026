@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { MAX_APPROVED_NOMINEES_PER_CATEGORY } from "@/lib/constants";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { getEffectivePhase } from "@/lib/time";
 import { upgradeDiscordAvatarUrl } from "@/lib/utils";
@@ -56,9 +57,16 @@ export async function GET() {
 
   const categoriesWithResults = catList.map((cat) => {
     const totalVotes = catVoteTotals.get(cat.id) ?? 0;
-    const rawForCat = nomList.filter((n) => n.category_id === cat.id);
-    const approvedForCat = rawForCat.filter((n) => n.is_approved !== false);
-    const sourceNominees = approvedForCat.length > 0 ? approvedForCat : rawForCat;
+    const rawForCat = nomList.filter(
+      (n) => n.category_id === cat.id && n.eligibility_status !== "INELIGIBLE"
+    );
+    const approvedForCat = rawForCat
+      .filter((n) => n.is_approved === true)
+      .slice(0, MAX_APPROVED_NOMINEES_PER_CATEGORY);
+    const sourceNominees =
+      approvedForCat.length > 0
+        ? approvedForCat
+        : rawForCat.slice(0, MAX_APPROVED_NOMINEES_PER_CATEGORY);
 
     const catNominees = sourceNominees.map((n) => {
       const count = nomVoteTotals.get(n.id) ?? 0;

@@ -26,7 +26,7 @@ export function CountdownClock({
 
   if (!targetIso) {
     return (
-      <span className="font-mono text-xs text-slate-400">
+      <span className="font-mono text-xs tabular-nums text-zinc-400">
         {label ? `${label}: ` : ""}TBD (MYT)
       </span>
     );
@@ -34,7 +34,7 @@ export function CountdownClock({
 
   if (nowMs === null) {
     return (
-      <span className="font-mono text-xs text-gold-300/80">
+      <span className="font-mono text-xs tabular-nums text-gold-300/80">
         {label ? `${label}: ` : ""}--:--:--
       </span>
     );
@@ -44,7 +44,7 @@ export function CountdownClock({
 
   if (parts.expired) {
     return (
-      <span className="font-mono text-xs text-amber-300">
+      <span className="font-mono text-xs tabular-nums text-amber-300">
         {label ? `${label}: ` : ""}
         {expiredLabel}
       </span>
@@ -55,8 +55,10 @@ export function CountdownClock({
 
   if (compact) {
     return (
-      <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold tracking-wider text-gold-300">
-        {label && <span className="text-slate-400 font-sans font-medium">{label}</span>}
+      <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold tabular-nums tracking-tight text-gold-300">
+        {label && (
+          <span className="text-zinc-400 font-sans font-medium">{label}</span>
+        )}
         <span>
           {parts.days > 0 ? `${parts.days}d ` : ""}
           {pad(parts.hours)}h {pad(parts.minutes)}m {pad(parts.seconds)}s
@@ -66,27 +68,29 @@ export function CountdownClock({
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       {label && (
-        <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+        <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-400">
           {label}
         </span>
       )}
-      <div className="flex items-center gap-2 font-mono">
+      <div className="grid grid-cols-4 gap-2 font-mono tabular-nums">
         {[
-          { val: pad(parts.days), unit: "D" },
-          { val: pad(parts.hours), unit: "H" },
-          { val: pad(parts.minutes), unit: "M" },
-          { val: pad(parts.seconds), unit: "S" },
+          { val: pad(parts.days), unit: "DAYS" },
+          { val: pad(parts.hours), unit: "HRS" },
+          { val: pad(parts.minutes), unit: "MIN" },
+          { val: pad(parts.seconds), unit: "SEC" },
         ].map((item) => (
           <div
             key={item.unit}
-            className="flex flex-col items-center rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 min-w-[46px]"
+            className="flex flex-col items-center rounded-lg border border-white/[0.09] bg-[#171720] px-2.5 py-2 min-w-[52px]"
           >
-            <span className="text-base font-bold text-gold-300 leading-none">
+            <span className="text-base sm:text-lg font-bold text-gold-300 leading-none">
               {item.val}
             </span>
-            <span className="mt-1 text-[9px] text-slate-400">{item.unit}</span>
+            <span className="mt-1.5 text-[9px] font-medium tracking-widest text-zinc-500">
+              {item.unit}
+            </span>
           </div>
         ))}
       </div>

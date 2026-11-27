@@ -11,14 +11,14 @@ export default function GlobalError({
 }) {
   return (
     <div className="mx-auto max-w-lg px-4 py-20">
-      <div className="glass-card-gold rounded-3xl p-8 text-center space-y-4">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-gold-400/40 bg-gold-500/15">
+      <div className="glass-card-gold rounded-2xl p-8 text-center space-y-4">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-gold-400/35 bg-gold-500/12">
           <ShieldAlert className="h-6 w-6 text-gold-300" />
         </div>
         <h2 className="font-display text-xl font-bold text-white">
           Something interrupted loading this page
         </h2>
-        <p className="text-xs text-slate-300 leading-relaxed">
+        <p className="text-xs text-zinc-300 leading-relaxed">
           Your Discord session is safe. Tap retry below or return to the
           MYWAV Awards 2026 overview.
         </p>
@@ -33,7 +33,7 @@ export default function GlobalError({
           </button>
           <Link
             href="/"
-            className="rounded-xl border border-white/15 bg-white/[0.05] px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/10 transition"
+            className="rounded-xl border border-white/[0.12] bg-[#171720] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1E1E2A] transition focus-ring"
           >
             Back to Overview
           </Link>

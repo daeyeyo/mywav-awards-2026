@@ -67,18 +67,26 @@ export async function POST(request: NextRequest) {
     payload.duo_pair_key = pair.duo_pair_key;
   }
 
-  const isApproved = body?.is_approved === true;
+  // Always start manually added nominees as Eligible + Pending Approval
   const { data, error } = await admin
     .from("official_nominees")
-    .insert({ ...payload, is_approved: isApproved })
+    .insert({
+      ...payload,
+      is_approved: false,
+      eligibility_status: "ELIGIBLE",
+    })
     .select("*")
     .single();
 
   if (error) {
-    if (error.code === "42703" || error.message.includes("is_approved")) {
+    if (
+      error.code === "42703" ||
+      error.message.includes("eligibility_status") ||
+      error.message.includes("is_approved")
+    ) {
       const retry = await admin
         .from("official_nominees")
-        .insert(payload)
+        .insert({ ...payload, is_approved: false })
         .select("*")
         .single();
       if (retry.error) {
@@ -90,7 +98,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         nominee: retry.data,
         migration_warning:
-          "Run supabase/migrations/2026_add_nominee_approval.sql in Supabase SQL Editor to enable explicit is_approved gating.",
+          "Run supabase/migrations/2026_voting_lifecycle_and_tickets.sql in Supabase SQL Editor.",
       });
     }
     return NextResponse.json({ error: error.message }, { status: 500 });

@@ -200,8 +200,8 @@ export function CustomNominationInput({
           }}
           placeholder={placeholderText}
           className={cn(
-            "w-full rounded-xl border border-white/15 bg-black/40 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-gold-400/60 focus:outline-none focus:ring-1 focus:ring-gold-400/40 disabled:opacity-50",
-            discordCategory ? "pl-10 pr-9" : "px-4"
+            "h-10 w-full rounded-lg border border-white/[0.11] bg-[#0E0E14] text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:border-gold-400/60 focus:outline-none focus:ring-2 focus:ring-gold-400/20 disabled:opacity-50",
+            discordCategory ? "pl-9 pr-9" : "px-3.5"
           )}
         />
         {loadingDiscord && (
@@ -210,8 +210,8 @@ export function CustomNominationInput({
 
         {/* Live Discord Guild Options Dropdown */}
         {dropdownOpen && !disabled && showDiscordCombobox && (
-          <div className="absolute left-0 right-0 z-30 mt-2 max-h-64 overflow-y-auto rounded-xl border border-white/15 bg-[#12121D] p-1.5 shadow-2xl">
-            <div className="flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="absolute left-0 right-0 z-30 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-white/[0.12] bg-[#171720] p-1.5 shadow-2xl">
+            <div className="flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
               <span>
                 {discordCategory === "bot"
                   ? "MYWAV Server Bots"
@@ -338,7 +338,7 @@ export function CustomNominationInput({
 
       {filteredSuggestions.length > 0 && (
         <div className="space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+              <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
             <Sparkles className="h-3 w-3 text-gold-300" />
             <span>Already suggested in MYWAV (click to match):</span>
           </div>
@@ -361,12 +361,12 @@ export function CustomNominationInput({
                       ? "border-emerald-400/35 bg-emerald-500/10 text-emerald-300/80 cursor-not-allowed"
                       : selected
                         ? "border-gold-400 bg-gold-500/20 text-gold-200 font-semibold"
-                        : "border-white/10 bg-white/[0.04] text-slate-300 hover:border-gold-400/40 hover:text-white"
+                        : "border-white/[0.1] bg-[#14141C] text-zinc-300 hover:border-gold-400/40 hover:text-white"
                   )}
                 >
                   {alreadyAdded && <Check className="h-3 w-3" />}
                   <span>{s.label}</span>
-                  <span className="rounded-full bg-white/10 px-1.5 py-0.2 text-[10px] text-slate-400">
+                  <span className="rounded-full bg-white/10 px-1.5 py-0.2 font-mono text-[10px] tabular-nums text-zinc-400">
                     {s.count}
                   </span>
                 </button>

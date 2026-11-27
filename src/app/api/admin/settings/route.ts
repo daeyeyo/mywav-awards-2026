@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { PHASE_SEQUENCE } from "@/lib/time";
-import type { EventPhase } from "@/types/database";
+import type { EventPhase, SiteSettings } from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
@@ -17,13 +17,43 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
 
+  const admin = createAdminSupabaseClient();
+  const { data: existingRow } = await admin
+    .from("site_settings")
+    .select("*")
+    .eq("id", 1)
+    .maybeSingle();
+
+  const existing = existingRow as SiteSettings | null;
   const updates: Record<string, unknown> = {};
 
   if (body.current_phase !== undefined) {
-    if (!PHASE_SEQUENCE.includes(body.current_phase as EventPhase)) {
+    const requestedPhase = body.current_phase as EventPhase;
+    if (!PHASE_SEQUENCE.includes(requestedPhase)) {
       return NextResponse.json({ error: "Invalid event phase" }, { status: 400 });
     }
-    updates.current_phase = body.current_phase;
+
+    if (
+      (requestedPhase === "PHASE_3_VOTING" ||
+        requestedPhase === "PHASE_4_BLIND") &&
+      existing?.voting_deployed !== true
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Voting cannot be opened from schedule settings alone. Approve the Top 5 nominees per category and use 'Deploy Voting'.",
+        },
+        { status: 400 }
+      );
+    }
+
+    updates.current_phase = requestedPhase;
+    if (
+      requestedPhase === "PHASE_1_NOMINATION" ||
+      requestedPhase === "PHASE_2_SHORTLISTING"
+    ) {
+      updates.voting_deployed = false;
+    }
   }
 
   if (body.phase_end_at !== undefined) {
@@ -49,7 +79,6 @@ export async function POST(request: NextRequest) {
     updates.ceremony_title = body.ceremony_title.trim() || "MYWAV Awards 2026";
   }
 
-  const admin = createAdminSupabaseClient();
   const { data, error } = await admin
     .from("site_settings")
     .upsert({ id: 1, ...updates }, { onConflict: "id" })

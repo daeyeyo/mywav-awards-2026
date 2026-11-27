@@ -24,19 +24,19 @@ export default async function LivePage() {
   if (!session.isAdmin) {
     return (
       <div className="mx-auto max-w-xl px-4 py-20">
-        <div className="glass-card rounded-2xl border-rose-400/30 p-8 text-center space-y-3">
+        <div className="panel-card rounded-2xl border-rose-400/30 p-8 text-center space-y-3">
           <ShieldAlert className="mx-auto h-10 w-10 text-rose-300" />
           <h1 className="font-display text-2xl font-bold text-white">
             Presenter Stage Locked
           </h1>
-          <p className="text-sm text-slate-300">
+          <p className="text-sm text-zinc-300">
             Only MYWAV Awards admins listed in{" "}
             <code className="text-gold-300">ADMIN_DISCORD_IDS</code> can access
-            the <code className="text-slate-200">/live</code> presenter stage.
+            the <code className="text-zinc-200">/live</code> presenter stage.
           </p>
           <Link
             href="/"
-            className="inline-block rounded-xl border border-white/15 px-4 py-2 text-xs text-slate-200 hover:bg-white/10"
+            className="inline-block rounded-lg border border-white/[0.12] bg-[#171720] px-4 py-2 text-xs text-zinc-200 hover:bg-[#1E1E2A] transition"
           >
             Return Home
           </Link>

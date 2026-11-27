@@ -39,7 +39,7 @@ export function MemberAvatar({
       <div
         aria-label={alt}
         className={cn(
-          "flex items-center justify-center bg-[#181828] font-display text-xs font-bold text-gold-300 select-none",
+          "flex items-center justify-center bg-[#171720] font-display text-xs font-bold text-gold-300 select-none",
           className
         )}
       >
@@ -62,7 +62,7 @@ export function MemberAvatar({
           return 2;
         });
       }}
-      className={cn("object-cover bg-[#141422]", className)}
+      className={cn("object-cover bg-[#171720]", className)}
     />
   );
 }

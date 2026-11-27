@@ -6,7 +6,7 @@ import { MemberAvatar } from "@/components/MemberAvatar";
 import { cn } from "@/lib/utils";
 import type { OfficialNominee } from "@/types/database";
 
-interface CosmoNomineeCardProps {
+interface FinalistCardProps {
   nominee: OfficialNominee;
   index: number;
   selected: boolean;
@@ -15,14 +15,14 @@ interface CosmoNomineeCardProps {
   onSelect: () => void;
 }
 
-export function CosmoNomineeCard({
+export function FinalistCard({
   nominee,
   index,
   selected,
   disabled = false,
   showPercentage,
   onSelect,
-}: CosmoNomineeCardProps) {
+}: FinalistCardProps) {
   const isDuo = nominee.nominee_type === "DUO";
   const primaryId = nominee.target_discord_id ?? nominee.duo_member_1_id;
 
@@ -30,32 +30,33 @@ export function CosmoNomineeCard({
     <motion.button
       type="button"
       disabled={disabled}
-      whileHover={disabled ? undefined : { y: -3 }}
+      whileHover={disabled ? undefined : { y: -2 }}
       whileTap={disabled ? undefined : { scale: 0.985 }}
       onClick={onSelect}
       className={cn(
-        "group relative flex flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left transition-all",
+        "group relative flex flex-col justify-between overflow-hidden rounded-xl border p-3.5 text-left transition-all duration-200 ease-out focus-ring",
         selected
-          ? "glass-card-gold border-gold-300 shadow-[0_0_32px_rgba(212,175,55,0.28)]"
-          : "glass-card border-white/10 hover:border-slate-300/35",
+          ? "border-gold-400/80 bg-gradient-to-b from-gold-500/[0.11] to-[#14141C] ring-1 ring-gold-400/40 shadow-[0_8px_24px_rgba(212,175,55,0.16)]"
+          : "border-white/[0.09] bg-[#14141C] hover:border-white/25 hover:bg-[#181822]",
         disabled && !selected && "opacity-70 cursor-default"
       )}
     >
-      {/* Holographic sheen overlay */}
-      <div className="pointer-events-none absolute inset-0 holo-sheen opacity-60 group-hover:opacity-100 transition" />
+      {selected && (
+        <div className="pointer-events-none absolute inset-0 holo-sheen opacity-60" />
+      )}
 
       {/* Finalist serial header */}
-      <div className="relative z-10 flex items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
-        <span className="font-mono text-[10px] font-bold tracking-[0.2em] text-slate-400">
+      <div className="relative z-10 flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.07]">
+        <span className="font-mono text-[10px] font-bold tabular-nums tracking-[0.18em] text-zinc-400">
           FINALIST #{String(index + 1).padStart(2, "0")}
         </span>
         {selected ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-gold-400 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-obsidian shadow">
+          <span className="inline-flex items-center gap-1 rounded-full bg-gold-400 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-obsidian shadow-sm">
             <Check className="h-3 w-3 stroke-[3]" />
             Picked
           </span>
         ) : (
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 group-hover:text-gold-300 transition">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 group-hover:text-gold-300 transition">
             MYWAV 26
           </span>
         )}
@@ -71,8 +72,8 @@ export function CosmoNomineeCard({
               alt={nominee.display_name}
               size={512}
               className={cn(
-                "h-16 w-16 rounded-2xl border-2 transition",
-                selected ? "border-gold-300" : "border-slate-300/30"
+                "h-16 w-16 rounded-xl border-2 transition",
+                selected ? "border-gold-300" : "border-white/15"
               )}
             />
             <MemberAvatar
@@ -81,8 +82,8 @@ export function CosmoNomineeCard({
               alt={nominee.display_name}
               size={512}
               className={cn(
-                "h-16 w-16 rounded-2xl border-2 transition",
-                selected ? "border-gold-300" : "border-slate-300/30"
+                "h-16 w-16 rounded-xl border-2 transition",
+                selected ? "border-gold-300" : "border-white/15"
               )}
             />
           </div>
@@ -94,10 +95,10 @@ export function CosmoNomineeCard({
               alt={nominee.display_name}
               size={512}
               className={cn(
-                "h-20 w-20 rounded-2xl border-2 transition",
+                "h-20 w-20 rounded-xl border-2 transition",
                 selected
-                  ? "border-gold-300 shadow-[0_0_24px_rgba(212,175,55,0.45)]"
-                  : "border-slate-300/25"
+                  ? "border-gold-300 shadow-[0_0_20px_rgba(212,175,55,0.35)]"
+                  : "border-white/15"
               )}
             />
             {selected && (
@@ -109,16 +110,16 @@ export function CosmoNomineeCard({
         )}
 
         <div className="space-y-0.5 w-full">
-          <h3 className="font-display text-base font-bold text-white truncate">
+          <h3 className="font-display text-sm sm:text-base font-bold text-white truncate">
             {nominee.display_name}
           </h3>
           {nominee.subtitle && (
-            <p className="text-xs text-slate-400 truncate">{nominee.subtitle}</p>
+            <p className="text-xs text-zinc-400 truncate">{nominee.subtitle}</p>
           )}
         </div>
 
         {nominee.campaign_quote && (
-          <p className="line-clamp-2 text-[11px] italic text-gold-200/90 bg-white/[0.04] rounded-lg px-2.5 py-1.5 border border-white/[0.06] w-full">
+          <p className="line-clamp-2 text-[11px] italic text-gold-200/90 bg-[#0E0E14] rounded-lg px-2.5 py-1.5 border border-white/[0.06] w-full">
             &ldquo;{nominee.campaign_quote}&rdquo;
           </p>
         )}
@@ -126,19 +127,19 @@ export function CosmoNomineeCard({
 
       {/* Optional Phase 2 Voting Live Share Bar */}
       {showPercentage && typeof nominee.vote_percentage === "number" && (
-        <div className="relative z-10 pt-2 border-t border-white/[0.08] space-y-1">
+        <div className="relative z-10 pt-2.5 border-t border-white/[0.07] space-y-1.5">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="inline-flex items-center gap-1 text-slate-400">
+            <span className="inline-flex items-center gap-1 text-zinc-400">
               <Sparkles className="h-3 w-3 text-gold-300" />
               Live Share
             </span>
-            <span className="font-mono font-bold text-gold-300">
+            <span className="font-mono font-bold tabular-nums text-gold-300">
               {nominee.vote_percentage.toFixed(1)}%
             </span>
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-slate-200 via-gold-300 to-gold-500 transition-all duration-500"
+              className="h-full rounded-full bg-gradient-to-r from-zinc-300 via-gold-300 to-gold-500 transition-all duration-500"
               style={{ width: `${Math.min(100, nominee.vote_percentage)}%` }}
             />
           </div>

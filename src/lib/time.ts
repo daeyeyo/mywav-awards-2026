@@ -87,25 +87,78 @@ export function fromMytDatetimeLocalValue(val: string): string | null {
 }
 
 /**
- * Computes the effective phase, automatically advancing one step if auto_transition is enabled
- * and phase_end_at has passed.
+ * Returns true only when admins have explicitly deployed Voting.
+ */
+export function isVotingDeployed(
+  settings: Pick<SiteSettings, "voting_deployed"> | null | undefined
+): boolean {
+  return settings?.voting_deployed === true;
+}
+
+/**
+ * Computes the effective phase.
+ * - Never opens Voting/Blind solely from a timer or phase_end_at: requires explicit voting_deployed = true.
+ * - auto_transition may close Phase 1 Nominations into Admin Review, or advance Voting -> Blind -> Ceremony,
+ *   but NEVER auto-advances from PHASE_2_SHORTLISTING into PHASE_3_VOTING.
  */
 export function getEffectivePhase(
-  settings: Pick<SiteSettings, "current_phase" | "phase_end_at" | "auto_transition"> | null | undefined,
+  settings:
+    | Pick<
+        SiteSettings,
+        "current_phase" | "phase_end_at" | "auto_transition" | "voting_deployed"
+      >
+    | null
+    | undefined,
   now: Date = new Date()
 ): EventPhase {
   if (!settings) return "PHASE_1_NOMINATION";
+
+  if (
+    (settings.current_phase === "PHASE_3_VOTING" ||
+      settings.current_phase === "PHASE_4_BLIND") &&
+    settings.voting_deployed !== true
+  ) {
+    return "PHASE_2_SHORTLISTING";
+  }
+
   if (settings.auto_transition && settings.phase_end_at) {
     const endMs = new Date(settings.phase_end_at).getTime();
     if (!Number.isNaN(endMs) && now.getTime() >= endMs) {
-      const idx = PHASE_SEQUENCE.indexOf(settings.current_phase);
-      if (idx >= 0 && idx < PHASE_SEQUENCE.length - 1) {
-        return PHASE_SEQUENCE[idx + 1];
+      switch (settings.current_phase) {
+        case "PHASE_1_NOMINATION":
+          return "PHASE_2_SHORTLISTING";
+        case "PHASE_2_SHORTLISTING":
+          // Never auto-open Voting on a schedule; requires explicit admin deployment
+          return "PHASE_2_SHORTLISTING";
+        case "PHASE_3_VOTING":
+          return "PHASE_4_BLIND";
+        case "PHASE_4_BLIND":
+          return "PHASE_5_CEREMONY";
+        default:
+          return "PHASE_5_CEREMONY";
       }
-      return "PHASE_5_CEREMONY";
     }
   }
+
   return settings.current_phase;
+}
+
+/**
+ * Returns true only when admins have explicitly deployed voting AND the effective phase is Voting or Blind Finale.
+ */
+export function isVotingLive(
+  settings:
+    | Pick<
+        SiteSettings,
+        "current_phase" | "phase_end_at" | "auto_transition" | "voting_deployed"
+      >
+    | null
+    | undefined,
+  now: Date = new Date()
+): boolean {
+  if (!isVotingDeployed(settings)) return false;
+  const phase = getEffectivePhase(settings, now);
+  return phase === "PHASE_3_VOTING" || phase === "PHASE_4_BLIND";
 }
 
 export interface CountdownParts {

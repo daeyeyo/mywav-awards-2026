@@ -28,15 +28,15 @@ export default async function AdminPage() {
   if (!session.isAdmin) {
     return (
       <div className="mx-auto max-w-xl px-4 py-16">
-        <div className="glass-card rounded-2xl border-rose-400/30 p-8 text-center">
+        <div className="panel-card rounded-2xl border-rose-400/30 p-8 text-center">
           <ShieldAlert className="mx-auto mb-3 h-10 w-10 text-rose-300" />
           <h1 className="font-display text-2xl font-bold text-white">
             Admin Access Restricted
           </h1>
-          <p className="mt-2 text-sm text-slate-300">
+          <p className="mt-2 text-sm text-zinc-300">
             Your Discord ID (
             <code className="text-gold-300">{session.discordId}</code>) is not
-            listed in <code className="text-slate-200">ADMIN_DISCORD_IDS</code>.
+            listed in <code className="text-zinc-200">ADMIN_DISCORD_IDS</code>.
           </p>
         </div>
       </div>
@@ -48,6 +48,9 @@ export default async function AdminPage() {
     current_phase: "PHASE_1_NOMINATION",
     phase_end_at: null,
     auto_transition: false,
+    voting_deployed: false,
+    voting_deployed_at: null,
+    voting_deployed_by: null,
     show_live_percentages: true,
     ceremony_title: "MYWAV Awards 2026",
     announcement_banner: null,
