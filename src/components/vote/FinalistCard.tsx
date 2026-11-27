@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { motion } from "framer-motion";
 import { Check, Crown, Sparkles } from "lucide-react";
 import { DURATIONS, MAC_EASE } from "@/lib/motion";
@@ -8,15 +9,17 @@ import { cn } from "@/lib/utils";
 import type { OfficialNominee } from "@/types/database";
 
 interface FinalistCardProps {
+  categoryId: number;
   nominee: OfficialNominee;
   index: number;
   selected: boolean;
   disabled?: boolean;
   showPercentage: boolean;
-  onSelect: () => void;
+  onSelect: (categoryId: number, nomineeId: string) => void;
 }
 
-export function FinalistCard({
+export const FinalistCard = memo(function FinalistCard({
+  categoryId,
   nominee,
   index,
   selected,
@@ -31,7 +34,7 @@ export function FinalistCard({
     <button
       type="button"
       disabled={disabled}
-      onClick={onSelect}
+      onClick={() => onSelect(categoryId, nominee.id)}
       className={cn(
         "group relative flex flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left transition-[transform,opacity,background-color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-ring",
         !disabled && "hover:-translate-y-0.5 active:scale-[0.97]",
@@ -159,4 +162,4 @@ export function FinalistCard({
       )}
     </button>
   );
-}
+});

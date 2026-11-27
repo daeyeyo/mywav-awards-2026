@@ -4,6 +4,7 @@ import {
   MAX_APPROVED_NOMINEES_PER_CATEGORY,
   normalizeCustomValue,
 } from "@/lib/constants";
+import { CACHE_KEYS, invalidateCacheKey } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import type { EligibilityStatus, OfficialNominee } from "@/types/database";
 
@@ -153,6 +154,7 @@ export async function PATCH(
     }
   }
 
+  invalidateCacheKey(CACHE_KEYS.APPROVED_TOP5_NOMINEES);
   return NextResponse.json({ nominee: data });
 }
 
@@ -173,5 +175,6 @@ export async function DELETE(
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
+  invalidateCacheKey(CACHE_KEYS.APPROVED_TOP5_NOMINEES);
   return NextResponse.json({ ok: true });
 }

@@ -1,12 +1,56 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, Loader2, Search, Sparkles, X } from "lucide-react";
 import { POPOVER_MOTION } from "@/lib/motion";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { cn } from "@/lib/utils";
 import type { ServerMember } from "@/types/database";
+
+const MEMBER_SEARCH_TTL_MS = 30_000;
+const memberSearchCache = new Map<
+  string,
+  { expiresAt: number; members: ServerMember[] }
+>();
+const memberSearchInFlight = new Map<string, Promise<ServerMember[]>>();
+
+async function fetchMembersCached(
+  trimmedQuery: string,
+  signal: AbortSignal
+): Promise<ServerMember[]> {
+  const key = trimmedQuery.toLowerCase();
+  const cached = memberSearchCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.members;
+  }
+
+  let pending = memberSearchInFlight.get(key);
+  if (!pending) {
+    const params = new URLSearchParams();
+    if (trimmedQuery) params.set("q", trimmedQuery);
+    params.set("limit", "20");
+
+    pending = fetch(`/api/members/search?${params.toString()}`, { signal })
+      .then(async (res) => {
+        if (!res.ok) return [] as ServerMember[];
+        const data = await res.json();
+        const members = (data.members ?? []) as ServerMember[];
+        memberSearchCache.set(key, {
+          expiresAt: Date.now() + MEMBER_SEARCH_TTL_MS,
+          members,
+        });
+        return members;
+      })
+      .finally(() => {
+        memberSearchInFlight.delete(key);
+      });
+
+    memberSearchInFlight.set(key, pending);
+  }
+
+  return pending;
+}
 
 interface MemberSearchSelectProps {
   value: ServerMember | null;
@@ -18,7 +62,7 @@ interface MemberSearchSelectProps {
   disabled?: boolean;
 }
 
-export function MemberSearchSelect({
+export const MemberSearchSelect = memo(function MemberSearchSelect({
   value,
   onSelect,
   placeholder = "Search display name, @username, or Discord ID...",
@@ -71,34 +115,32 @@ export function MemberSearchSelect({
     return rawResults.filter((m) => !excludedSet.has(m.discord_id));
   }, [rawResults, excludeKey]);
 
-  // Debounced search with AbortController + monotonic requestIdRef
+  // Debounced search with AbortController + shared client cache + monotonic requestIdRef
   useEffect(() => {
     if (!open || disabled) return;
+
+    const trimmed = query.trim();
+    const cached = memberSearchCache.get(trimmed.toLowerCase());
+    if (cached && cached.expiresAt > Date.now()) {
+      setRawResults(cached.members);
+      setHasCompletedFetch(true);
+      setIsFetching(false);
+      return;
+    }
 
     const reqId = ++requestIdRef.current;
     const controller = new AbortController();
     setIsFetching(true);
 
-    const delayMs =
-      query.trim() === "" && rawResults.length === 0 ? 0 : 140;
+    const delayMs = trimmed === "" && rawResults.length === 0 ? 0 : 140;
 
     const timer = window.setTimeout(async () => {
       try {
-        const params = new URLSearchParams();
-        const trimmed = query.trim();
-        if (trimmed) params.set("q", trimmed);
-        params.set("limit", "20");
-
-        const res = await fetch(`/api/members/search?${params.toString()}`, {
-          signal: controller.signal,
-        });
-
-        if (!res.ok) return;
-        const data = await res.json();
+        const members = await fetchMembersCached(trimmed, controller.signal);
 
         // Only apply results if this is still the latest active request
         if (reqId === requestIdRef.current) {
-          setRawResults((data.members ?? []) as ServerMember[]);
+          setRawResults(members);
           setHasCompletedFetch(true);
         }
       } catch (err) {
@@ -248,4 +290,4 @@ export function MemberSearchSelect({
       </AnimatePresence>
     </div>
   );
-}
+});

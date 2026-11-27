@@ -215,6 +215,28 @@ export function LiveCeremonyClient() {
     return items.filter((item) => item.category.tier === tierFilter);
   }, [items, tierFilter]);
 
+  const indexByCategoryId = useMemo(() => {
+    const map = new Map<number, number>();
+    items.forEach((item, idx) => map.set(item.category.id, idx));
+    return map;
+  }, [items]);
+
+  // Preload current category's finalist avatars so Step 1 & Step 3 reveal with zero decode flicker
+  useEffect(() => {
+    const currentItem = items[catIndex];
+    if (!currentItem || typeof window === "undefined") return;
+    for (const nom of currentItem.nominees) {
+      if (nom.avatar_url) {
+        const img = new window.Image();
+        img.src = nom.avatar_url;
+      }
+      if (nom.secondary_avatar_url) {
+        const img2 = new window.Image();
+        img2.src = nom.secondary_avatar_url;
+      }
+    }
+  }, [catIndex, items]);
+
   const copyWinnerRecap = async (item: LiveCategoryResult) => {
     if (!item.winner) return;
     const tierShort = TIER_META[item.category.tier].shortName;
@@ -923,9 +945,8 @@ export function LiveCeremonyClient() {
 
               <div className="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.08] bg-[#0B0B0F]">
                 {filteredItems.map((item) => {
-                  const actualIdx = items.findIndex(
-                    (i) => i.category.id === item.category.id
-                  );
+                  const actualIdx =
+                    indexByCategoryId.get(item.category.id) ?? 0;
                   const isRevealed = revealedIds.includes(item.category.id);
 
                   return (

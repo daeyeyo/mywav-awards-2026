@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { getOrLoadCached, getStaleCacheValue } from "@/lib/server-cache";
 import {
   createAdminSupabaseClient,
   hasSupabaseAdminEnv,
@@ -11,6 +13,7 @@ import type { DiscordOptionCategory, DiscordOptionItem } from "@/types/database"
 export const dynamic = "force-dynamic";
 
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const DISCORD_TIMEOUT_MS = 7000;
 const VIEW_CHANNEL_BIT = BigInt(1) << BigInt(10); // 1024
 
 interface CachedResult {
@@ -20,8 +23,92 @@ interface CachedResult {
   warning?: string;
 }
 
-const cacheMap = new Map<DiscordOptionCategory, CachedResult>();
-const inFlightMap = new Map<DiscordOptionCategory, Promise<CachedResult>>();
+const globalForDiscordOptions = globalThis as unknown as {
+  __mywavDiscordOptsCache?: Map<DiscordOptionCategory, CachedResult>;
+  __mywavDiscordOptsInFlight?: Map<DiscordOptionCategory, Promise<CachedResult>>;
+  __mywavDiscordRateLimitedUntil?: number;
+};
+
+const cacheMap =
+  globalForDiscordOptions.__mywavDiscordOptsCache ??
+  (globalForDiscordOptions.__mywavDiscordOptsCache = new Map());
+const inFlightMap =
+  globalForDiscordOptions.__mywavDiscordOptsInFlight ??
+  (globalForDiscordOptions.__mywavDiscordOptsInFlight = new Map());
+
+function parseRetryAfterMs(res: Response): number {
+  const header = res.headers.get("retry-after");
+  if (!header) return 15_000;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(120_000, Math.ceil(seconds * 1000));
+  }
+  return 15_000;
+}
+
+function getStaleCategoryOptions(
+  category: DiscordOptionCategory
+): CachedResult | null {
+  const prev = cacheMap.get(category);
+  if (prev && prev.options.length > 0) {
+    return {
+      ...prev,
+      expiresAt: Date.now() + 30_000,
+    };
+  }
+  return null;
+}
+
+async function fetchGuildChannelsCached(
+  guildId: string,
+  headers: Record<string, string>
+): Promise<{
+  channels: DiscordGuildChannel[] | null;
+  status?: number;
+  rateLimitedMs?: number;
+}> {
+  const cacheKey = `discord_guild_channels:${guildId}`;
+  try {
+    const channels = await getOrLoadCached(cacheKey, CACHE_TTL_MS, async () => {
+      const res = await fetch(
+        `https://discord.com/api/v10/guilds/${guildId}/channels`,
+        {
+          headers,
+          cache: "no-store",
+          signal: AbortSignal.timeout(DISCORD_TIMEOUT_MS),
+        }
+      );
+      if (res.status === 429) {
+        const retryMs = parseRetryAfterMs(res);
+        globalForDiscordOptions.__mywavDiscordRateLimitedUntil =
+          Date.now() + retryMs;
+        throw new Error(`RATE_LIMIT:${retryMs}`);
+      }
+      if (!res.ok) {
+        throw new Error(`HTTP:${res.status}`);
+      }
+      return (await res.json()) as DiscordGuildChannel[];
+    });
+    return { channels };
+  } catch (err) {
+    const stale = getStaleCacheValue<DiscordGuildChannel[]>(cacheKey);
+    if (stale && stale.length > 0) {
+      return { channels: stale };
+    }
+    const msg = err instanceof Error ? err.message : "";
+    if (msg.startsWith("RATE_LIMIT:")) {
+      return {
+        channels: null,
+        status: 429,
+        rateLimitedMs: Number(msg.split(":")[1]) || 15_000,
+      };
+    }
+    if (msg.startsWith("HTTP:")) {
+      return { channels: null, status: Number(msg.split(":")[1]) || 502 };
+    }
+    return { channels: null };
+  }
+}
 
 interface DiscordPermissionOverwrite {
   id: string;
@@ -179,6 +266,23 @@ async function fetchDiscordOptionsUncached(
     Authorization: `Bot ${botToken}`,
   };
 
+  if (
+    globalForDiscordOptions.__mywavDiscordRateLimitedUntil &&
+    globalForDiscordOptions.__mywavDiscordRateLimitedUntil > Date.now()
+  ) {
+    const stale = getStaleCategoryOptions(category);
+    if (stale) return stale;
+    if (category === "bot") {
+      const fallbackBots = await fetchCachedBotsFromDb();
+      return {
+        expiresAt: Date.now() + 20_000,
+        options: fallbackBots,
+        source: "fallback",
+        warning: "Discord API rate-limited; using cached DB bots.",
+      };
+    }
+  }
+
   try {
     if (category === "bot") {
       const bots: DiscordOptionItem[] = [];
@@ -189,10 +293,31 @@ async function fetchDiscordOptionsUncached(
         page++;
         const res = await fetch(
           `https://discord.com/api/v10/guilds/${guildId}/members?limit=1000&after=${after}`,
-          { headers, cache: "no-store" }
+          {
+            headers,
+            cache: "no-store",
+            signal: AbortSignal.timeout(DISCORD_TIMEOUT_MS),
+          }
         );
 
+        if (res.status === 429) {
+          const retryMs = parseRetryAfterMs(res);
+          globalForDiscordOptions.__mywavDiscordRateLimitedUntil =
+            Date.now() + retryMs;
+          const stale = getStaleCategoryOptions("bot");
+          if (stale) return stale;
+          const fallbackBots = await fetchCachedBotsFromDb();
+          return {
+            expiresAt: Date.now() + Math.min(30_000, retryMs),
+            options: fallbackBots,
+            source: "fallback",
+            warning: "Discord API rate-limited (429); using cached DB bots.",
+          };
+        }
+
         if (!res.ok) {
+          const stale = getStaleCategoryOptions("bot");
+          if (stale) return stale;
           const fallbackBots = await fetchCachedBotsFromDb();
           return {
             expiresAt: Date.now() + 60_000,
@@ -231,22 +356,22 @@ async function fetchDiscordOptionsUncached(
       };
     }
 
-    // Fetch guild channels for both VC and Haus
-    const channelsRes = await fetch(
-      `https://discord.com/api/v10/guilds/${guildId}/channels`,
-      { headers, cache: "no-store" }
-    );
-
-    if (!channelsRes.ok) {
+    // Share cached guild channels between VC and Haus categories
+    const channelsLookup = await fetchGuildChannelsCached(guildId, headers);
+    if (!channelsLookup.channels) {
+      const stale = getStaleCategoryOptions(category);
+      if (stale) return stale;
       return {
-        expiresAt: Date.now() + 60_000,
+        expiresAt: Date.now() + (channelsLookup.rateLimitedMs ?? 60_000),
         options: [],
         source: "fallback",
-        warning: `Discord channels fetch returned ${channelsRes.status}.`,
+        warning: channelsLookup.status
+          ? `Discord channels fetch returned ${channelsLookup.status}.`
+          : "Failed to reach Discord API.",
       };
     }
 
-    const channels = (await channelsRes.json()) as DiscordGuildChannel[];
+    const channels = channelsLookup.channels;
     const channelById = new Map<string, DiscordGuildChannel>();
     for (const ch of channels) {
       channelById.set(ch.id, ch);
@@ -314,7 +439,11 @@ async function fetchDiscordOptionsUncached(
     try {
       const threadsRes = await fetch(
         `https://discord.com/api/v10/guilds/${guildId}/threads/active`,
-        { headers, cache: "no-store" }
+        {
+          headers,
+          cache: "no-store",
+          signal: AbortSignal.timeout(DISCORD_TIMEOUT_MS),
+        }
       );
       if (threadsRes.ok) {
         const threadsPayload = (await threadsRes.json()) as {
@@ -355,6 +484,17 @@ async function fetchDiscordOptionsUncached(
       source: "discord",
     };
   } catch {
+    const stale = getStaleCategoryOptions(category);
+    if (stale) return stale;
+    if (category === "bot") {
+      const fallbackBots = await fetchCachedBotsFromDb();
+      return {
+        expiresAt: Date.now() + 60_000,
+        options: fallbackBots,
+        source: "fallback",
+        warning: "Failed to reach Discord API; using cached DB bots.",
+      };
+    }
     return {
       expiresAt: Date.now() + 60_000,
       options: [],
@@ -373,6 +513,21 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  const rl = checkRateLimit(
+    `discord-opts:${session.discordId ?? "anon"}`,
+    60,
+    60_000
+  );
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many requests. Please wait a moment and try again." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rl.retryAfterSeconds) },
+      }
+    );
+  }
+
   const { searchParams } = new URL(request.url);
   const category = normalizeCategoryParam(searchParams.get("category"));
   if (!category) {
@@ -384,12 +539,19 @@ export async function GET(request: NextRequest) {
 
   const cached = cacheMap.get(category);
   if (cached && cached.expiresAt > Date.now()) {
-    return NextResponse.json({
-      category,
-      source: cached.source,
-      options: cached.options,
-      warning: cached.warning ?? null,
-    });
+    return NextResponse.json(
+      {
+        category,
+        source: cached.source,
+        options: cached.options,
+        warning: cached.warning ?? null,
+      },
+      {
+        headers: {
+          "Cache-Control": "private, max-age=120, stale-while-revalidate=300",
+        },
+      }
+    );
   }
 
   let pending = inFlightMap.get(category);
@@ -403,10 +565,17 @@ export async function GET(request: NextRequest) {
   const result = await pending;
   cacheMap.set(category, result);
 
-  return NextResponse.json({
-    category,
-    source: result.source,
-    options: result.options,
-    warning: result.warning ?? null,
-  });
+  return NextResponse.json(
+    {
+      category,
+      source: result.source,
+      options: result.options,
+      warning: result.warning ?? null,
+    },
+    {
+      headers: {
+        "Cache-Control": "private, max-age=120, stale-while-revalidate=300",
+      },
+    }
+  );
 }

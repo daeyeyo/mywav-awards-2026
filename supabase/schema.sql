@@ -85,6 +85,9 @@ CREATE INDEX IF NOT EXISTS idx_server_members_username_lower
   ON public.server_members (lower(username));
 CREATE INDEX IF NOT EXISTS idx_server_members_display_name_lower
   ON public.server_members (lower(display_name));
+CREATE INDEX IF NOT EXISTS idx_server_members_non_bot_display
+  ON public.server_members (display_name)
+  WHERE is_bot = false;
 
 -- Phase 1 User Nominations
 CREATE TABLE IF NOT EXISTS public.nominations (
@@ -113,6 +116,9 @@ CREATE INDEX IF NOT EXISTS idx_nominations_category_duo
   ON public.nominations (category_id, duo_pair_key);
 CREATE INDEX IF NOT EXISTS idx_nominations_category_custom
   ON public.nominations (category_id, custom_normalized);
+CREATE INDEX IF NOT EXISTS idx_nominations_category_custom_not_null
+  ON public.nominations (category_id, custom_normalized)
+  WHERE custom_normalized IS NOT NULL;
 
 -- Prevent duplicate targets per user within the same category
 CREATE UNIQUE INDEX IF NOT EXISTS uq_nominations_user_category_member
@@ -250,6 +256,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_official_nominees_custom
   ON public.official_nominees (category_id, lower(display_name))
   WHERE nominee_type = 'CUSTOM';
 
+CREATE INDEX IF NOT EXISTS idx_official_nominees_approved_cat
+  ON public.official_nominees (category_id, sort_order, nomination_count DESC)
+  WHERE is_approved = true AND eligibility_status = 'ELIGIBLE';
+
 -- Phase 3 & 4 Daily Votes (Malaysia Time YYYY-MM-DD)
 CREATE TABLE IF NOT EXISTS public.votes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -263,6 +273,8 @@ CREATE TABLE IF NOT EXISTS public.votes (
 
 CREATE INDEX IF NOT EXISTS idx_votes_category_nominee
   ON public.votes (category_id, nominee_id);
+CREATE INDEX IF NOT EXISTS idx_votes_voter_date
+  ON public.votes (voter_discord_id, vote_date);
 
 -- Daily Ballot Summary & Proof-of-Vote Receipt Metadata
 CREATE TABLE IF NOT EXISTS public.daily_ballots (
@@ -290,6 +302,8 @@ CREATE TABLE IF NOT EXISTS public.daily_vote_tickets (
 
 CREATE INDEX IF NOT EXISTS idx_daily_vote_tickets_voter_date
   ON public.daily_vote_tickets (voter_discord_id, vote_date);
+CREATE INDEX IF NOT EXISTS idx_daily_vote_tickets_date
+  ON public.daily_vote_tickets (vote_date);
 
 DO $$ BEGIN
   ALTER TABLE public.daily_ballots

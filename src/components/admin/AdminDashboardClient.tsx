@@ -907,10 +907,69 @@ export function AdminDashboardClient({
     }
   };
 
-  const memberAndDuoCats = categories.filter(
-    (c) => c.category_type === "MEMBER" || c.category_type === "DUO"
+  const memberAndDuoCats = useMemo(
+    () =>
+      categories.filter(
+        (c) => c.category_type === "MEMBER" || c.category_type === "DUO"
+      ),
+    [categories]
   );
-  const customCats = categories.filter((c) => c.category_type === "CUSTOM");
+  const customCats = useMemo(
+    () => categories.filter((c) => c.category_type === "CUSTOM"),
+    [categories]
+  );
+  const officialNomineesByCat = useMemo(() => {
+    const map = new Map<number, OfficialNominee[]>();
+    for (const n of officialNominees) {
+      const arr = map.get(n.category_id);
+      if (arr) arr.push(n);
+      else map.set(n.category_id, [n]);
+    }
+    return map;
+  }, [officialNominees]);
+
+  const filteredPolishCategories = useMemo(() => {
+    return categories
+      .map((cat) => {
+        const catNoms = officialNomineesByCat.get(cat.id) ?? [];
+        if (catNoms.length === 0) return null;
+
+        const catApprovedCount = catNoms.filter(
+          (n) =>
+            n.is_approved === true && n.eligibility_status !== "INELIGIBLE"
+        ).length;
+        const catIneligibleCount = catNoms.filter(
+          (n) => n.eligibility_status === "INELIGIBLE"
+        ).length;
+
+        if (
+          polishFilter === "NEEDS_TOP_5" &&
+          catApprovedCount >= MAX_APPROVED_NOMINEES_PER_CATEGORY
+        ) {
+          return null;
+        }
+        if (
+          polishFilter === "READY" &&
+          catApprovedCount < MAX_APPROVED_NOMINEES_PER_CATEGORY
+        ) {
+          return null;
+        }
+        if (polishFilter === "HAS_INELIGIBLE" && catIneligibleCount === 0) {
+          return null;
+        }
+
+        return {
+          cat,
+          catNoms,
+          catApprovedCount,
+          catIneligibleCount,
+          isTop5Ready:
+            catApprovedCount === MAX_APPROVED_NOMINEES_PER_CATEGORY,
+        };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+  }, [categories, officialNomineesByCat, polishFilter]);
+
   const currentCustomItems = customTallies[selectedCustomCatId] ?? [];
   const votingDeployed = settings.voting_deployed === true;
 
@@ -1952,44 +2011,15 @@ export function AdminDashboardClient({
 
             {/* Existing Official Nominees grouped by category with Eligibility & Top 5 Cap */}
             <div className="space-y-4">
-              {categories.map((cat) => {
-                const catNoms = officialNominees.filter(
-                  (n) => n.category_id === cat.id
-                );
-                if (catNoms.length === 0) return null;
-
-                const catApprovedCount = catNoms.filter(
-                  (n) =>
-                    n.is_approved === true &&
-                    n.eligibility_status !== "INELIGIBLE"
-                ).length;
-                const catIneligibleCount = catNoms.filter(
-                  (n) => n.eligibility_status === "INELIGIBLE"
-                ).length;
-
-                if (
-                  polishFilter === "NEEDS_TOP_5" &&
-                  catApprovedCount >= MAX_APPROVED_NOMINEES_PER_CATEGORY
-                ) {
-                  return null;
-                }
-                if (
-                  polishFilter === "READY" &&
-                  catApprovedCount < MAX_APPROVED_NOMINEES_PER_CATEGORY
-                ) {
-                  return null;
-                }
-                if (
-                  polishFilter === "HAS_INELIGIBLE" &&
-                  catIneligibleCount === 0
-                ) {
-                  return null;
-                }
-
-                const isTop5Ready =
-                  catApprovedCount === MAX_APPROVED_NOMINEES_PER_CATEGORY;
-
-                return (
+              {filteredPolishCategories.map(
+                ({
+                  cat,
+                  catNoms,
+                  catApprovedCount,
+                  catIneligibleCount,
+                  isTop5Ready,
+                }) => {
+                  return (
                   <div
                     key={cat.id}
                     className="panel-card rounded-2xl p-5 space-y-3"

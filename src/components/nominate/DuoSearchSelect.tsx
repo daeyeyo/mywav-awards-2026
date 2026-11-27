@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { AlertCircle, Users } from "lucide-react";
 import { normalizeDuoPair } from "@/lib/constants";
 import { MemberSearchSelect } from "@/components/nominate/MemberSearchSelect";
@@ -13,7 +14,7 @@ interface DuoSearchSelectProps {
   disabled?: boolean;
 }
 
-export function DuoSearchSelect({
+export const DuoSearchSelect = memo(function DuoSearchSelect({
   member1,
   member2,
   onChange,
@@ -80,4 +81,4 @@ export function DuoSearchSelect({
       )}
     </div>
   );
-}
+});

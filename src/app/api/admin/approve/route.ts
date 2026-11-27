@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
 import { MAX_APPROVED_NOMINEES_PER_CATEGORY } from "@/lib/constants";
+import { CACHE_KEYS, invalidateCacheKey } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import type { Category, OfficialNominee } from "@/types/database";
 
@@ -86,6 +87,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
+    invalidateCacheKey(CACHE_KEYS.APPROVED_TOP5_NOMINEES);
     return NextResponse.json({ nominee: data });
   }
 
@@ -106,6 +108,7 @@ export async function POST(request: NextRequest) {
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 500 });
       }
+      invalidateCacheKey(CACHE_KEYS.APPROVED_TOP5_NOMINEES);
       return NextResponse.json({
         updated_count: data?.length ?? 0,
         category_id: categoryId,
@@ -164,6 +167,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: approveErr.message }, { status: 500 });
     }
 
+    invalidateCacheKey(CACHE_KEYS.APPROVED_TOP5_NOMINEES);
     return NextResponse.json({
       updated_count: topIds.length,
       category_id: categoryId,
@@ -231,6 +235,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    invalidateCacheKey(CACHE_KEYS.APPROVED_TOP5_NOMINEES);
     return NextResponse.json({
       approved_count: approveIds.length,
       categories_ready: categoriesReady,
@@ -374,6 +379,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: settingsErr.message }, { status: 500 });
     }
 
+    invalidateCacheKey(CACHE_KEYS.SITE_SETTINGS);
+    invalidateCacheKey(CACHE_KEYS.APPROVED_TOP5_NOMINEES);
+
     return NextResponse.json({
       settings,
       approved_count: totalApproved,
@@ -406,6 +414,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: settingsErr.message }, { status: 500 });
     }
 
+    invalidateCacheKey(CACHE_KEYS.SITE_SETTINGS);
     return NextResponse.json({ settings });
   }
 

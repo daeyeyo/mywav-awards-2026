@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { CACHE_KEYS, invalidateCacheKey } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { normalizeCustomValue } from "@/lib/constants";
 
@@ -174,6 +175,11 @@ export async function POST(request: NextRequest) {
         promotedNominee = inserted;
       }
     }
+  }
+
+  invalidateCacheKey(CACHE_KEYS.CUSTOM_SUGGESTIONS);
+  if (promoteToOfficial) {
+    invalidateCacheKey(CACHE_KEYS.APPROVED_TOP5_NOMINEES);
   }
 
   return NextResponse.json({

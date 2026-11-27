@@ -8,6 +8,7 @@ import {
   createAdminSupabaseClient,
   hasSupabaseAdminEnv,
 } from "@/lib/supabase/admin";
+import { CACHE_KEYS, invalidateCacheKey } from "@/lib/server-cache";
 import { resolveAvatarUrl } from "@/lib/utils";
 import type { ServerMember, SessionContextData } from "@/types/database";
 
@@ -138,6 +139,8 @@ export async function ensureServerMember(
     if (upsertErr) {
       return null;
     }
+
+    invalidateCacheKey(CACHE_KEYS.MEMBERS_DIRECTORY);
 
     const { data: created } = await dbClient
       .from("server_members")

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { CACHE_KEYS, invalidateCacheKey } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { normalizeCustomValue } from "@/lib/constants";
 import type { EligibilityStatus, OfficialNominee } from "@/types/database";
@@ -116,6 +117,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: MIGRATION_MSG }, { status: 400 });
       }
       updatedNominee = (patched as OfficialNominee | null) ?? null;
+      invalidateCacheKey(CACHE_KEYS.APPROVED_TOP5_NOMINEES);
     }
 
     return NextResponse.json({ review, nominee: updatedNominee });
@@ -176,6 +178,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    invalidateCacheKey(CACHE_KEYS.APPROVED_TOP5_NOMINEES);
     return NextResponse.json({ nominee: updatedNominee });
   }
 

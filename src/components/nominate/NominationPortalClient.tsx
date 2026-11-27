@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Award,
@@ -33,11 +33,14 @@ import { cn } from "@/lib/utils";
 import type {
   Category,
   CategoryTier,
+  CustomSuggestion,
   EventPhase,
   Nomination,
   ServerMember,
   SessionContextData,
 } from "@/types/database";
+
+const EMPTY_SUGGESTIONS: CustomSuggestion[] = [];
 
 interface NominationPortalClientProps {
   effectivePhase: EventPhase;
@@ -74,6 +77,9 @@ export function NominationPortalClient({
   const [nominationsByCat, setNominationsByCat] = useState<
     Record<number, Nomination[]>
   >({});
+  const [suggestionsByCat, setSuggestionsByCat] = useState<
+    Record<number, CustomSuggestion[]>
+  >({});
   const [drafts, setDrafts] = useState<Record<number, DraftState>>({});
   const [reasonEdits, setReasonEdits] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -86,6 +92,7 @@ export function NominationPortalClient({
   } | null>(null);
 
   const isPhase1 = effectivePhase === "PHASE_1_NOMINATION";
+  const deferredSearchQuery = useDeferredValue(searchQuery);
 
   useEffect(() => {
     if (!session.isVerifiedMember) {
@@ -95,29 +102,67 @@ export function NominationPortalClient({
 
     (async () => {
       try {
-        const res = await fetch("/api/nominations");
-        if (!res.ok) return;
-        const data = await res.json();
-        const noms = (data.nominations ?? []) as Nomination[];
-        const grouped: Record<number, Nomination[]> = {};
-        const initialReasons: Record<string, string> = {};
+        const [nomRes, sugRes] = await Promise.all([
+          fetch("/api/nominations"),
+          fetch("/api/nominations/suggestions"),
+        ]);
 
-        for (const n of noms) {
-          if (!grouped[n.category_id]) grouped[n.category_id] = [];
-          grouped[n.category_id].push(n);
-          initialReasons[n.id] = n.reason ?? "";
+        if (nomRes.ok) {
+          const data = await nomRes.json();
+          const noms = (data.nominations ?? []) as Nomination[];
+          const grouped: Record<number, Nomination[]> = {};
+          const initialReasons: Record<string, string> = {};
+
+          for (const n of noms) {
+            if (!grouped[n.category_id]) grouped[n.category_id] = [];
+            grouped[n.category_id].push(n);
+            initialReasons[n.id] = n.reason ?? "";
+          }
+
+          setNominationsByCat(grouped);
+          setReasonEdits(initialReasons);
         }
 
-        setNominationsByCat(grouped);
-        setReasonEdits(initialReasons);
+        if (sugRes.ok) {
+          const sugData = await sugRes.json();
+          if (sugData.suggestions_by_category) {
+            setSuggestionsByCat(
+              sugData.suggestions_by_category as Record<
+                number,
+                CustomSuggestion[]
+              >
+            );
+          }
+        }
       } finally {
         setLoading(false);
       }
     })();
   }, [session.isVerifiedMember]);
 
+  const exclusionsByCat = useMemo(() => {
+    const map: Record<
+      number,
+      { members: string[]; pairs: string[]; customs: string[] }
+    > = {};
+    for (const [catIdStr, list] of Object.entries(nominationsByCat)) {
+      map[Number(catIdStr)] = {
+        members: list
+          .map((n) => n.target_discord_id)
+          .filter((id): id is string => Boolean(id)),
+        pairs: list
+          .map((n) => n.duo_pair_key)
+          .filter((k): k is string => Boolean(k)),
+        customs: list
+          .map((n) => n.custom_normalized)
+          .filter((v): v is string => Boolean(v)),
+      };
+    }
+    return map;
+  }, [nominationsByCat]);
+
   const visibleCategories = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     return categories.filter((c) => {
       if (activeTier !== "ALL" && c.tier !== activeTier) return false;
       const count = (nominationsByCat[c.id] ?? []).length;
@@ -130,7 +175,13 @@ export function NominationPortalClient({
       }
       return true;
     });
-  }, [categories, activeTier, statusFilter, searchQuery, nominationsByCat]);
+  }, [
+    categories,
+    activeTier,
+    statusFilter,
+    deferredSearchQuery,
+    nominationsByCat,
+  ]);
 
   if (!session.isAuthenticated || !session.isVerifiedMember) {
     return (
@@ -580,15 +631,9 @@ export function NominationPortalClient({
             const isAdding = busyCat === cat.id;
             const catFeedback = feedback?.catId === cat.id ? feedback : null;
 
-            const excludedMemberIds = savedList
-              .map((n) => n.target_discord_id)
-              .filter((id): id is string => Boolean(id));
-            const existingPairKeys = savedList
-              .map((n) => n.duo_pair_key)
-              .filter((k): k is string => Boolean(k));
-            const existingCustomNorms = savedList
-              .map((n) => n.custom_normalized)
-              .filter((v): v is string => Boolean(v));
+            const excludedMemberIds = exclusionsByCat[cat.id]?.members;
+            const existingPairKeys = exclusionsByCat[cat.id]?.pairs;
+            const existingCustomNorms = exclusionsByCat[cat.id]?.customs;
 
             return (
               <div
@@ -845,6 +890,9 @@ export function NominationPortalClient({
                           categorySlug={cat.slug}
                           value={draft.customValue}
                           existingNormalizedValues={existingCustomNorms}
+                          suggestionsOverride={
+                            suggestionsByCat[cat.id] ?? EMPTY_SUGGESTIONS
+                          }
                           onChange={(val) =>
                             updateDraft(cat.id, { customValue: val })
                           }

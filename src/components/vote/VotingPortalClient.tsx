@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import confetti from "canvas-confetti";
 import { AnimatePresence, motion } from "framer-motion";
@@ -141,8 +141,58 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
     [categories]
   );
 
-  const visibleTiers =
-    tierFilter === "ALL" ? TIERS : TIERS.filter((t) => t === tierFilter);
+  const visibleTiers = useMemo(
+    () =>
+      tierFilter === "ALL" ? TIERS : TIERS.filter((t) => t === tierFilter),
+    [tierFilter]
+  );
+
+  const categoriesByTier = useMemo(() => {
+    const out: Record<CategoryTier, Category[]> = {
+      TIER_1: [],
+      TIER_2: [],
+      TIER_3: [],
+    };
+    for (const c of categories) {
+      if (unvotedOnly && picks[c.id]) continue;
+      out[c.tier]?.push(c);
+    }
+    return out;
+  }, [categories, unvotedOnly, picks]);
+
+  const totalRenderedCats = useMemo(
+    () =>
+      visibleTiers.reduce(
+        (acc, tier) => acc + (categoriesByTier[tier]?.length ?? 0),
+        0
+      ),
+    [visibleTiers, categoriesByTier]
+  );
+
+  const hasClaimedTicket = Boolean(todayTicket);
+  const alreadyVotedToday = Boolean(todayBallot || todayTicket?.used_at);
+
+  const togglePick = useCallback(
+    (categoryId: number, nomineeId: string) => {
+      if (!isVotingLive || alreadyVotedToday) return;
+      if (!hasClaimedTicket) {
+        setErrorMsg(
+          "Please claim your Daily Vote Ticket for today (MYT) first before selecting a nominee."
+        );
+        return;
+      }
+      setErrorMsg(null);
+      setPicks((prev) => {
+        if (prev[categoryId] === nomineeId) {
+          const next = { ...prev };
+          delete next[categoryId];
+          return next;
+        }
+        return { ...prev, [categoryId]: nomineeId };
+      });
+    },
+    [isVotingLive, alreadyVotedToday, hasClaimedTicket]
+  );
 
   if (!session.isAuthenticated || !session.isVerifiedMember) {
     return (
@@ -157,8 +207,6 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
   }
 
   const isBlind = effectivePhase === "PHASE_4_BLIND";
-  const hasClaimedTicket = Boolean(todayTicket);
-  const alreadyVotedToday = Boolean(todayBallot || todayTicket?.used_at);
   const canVoteNow = isVotingLive && hasClaimedTicket && !alreadyVotedToday;
   const selectedCount = Object.keys(picks).length;
 
@@ -180,25 +228,6 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
     } finally {
       setClaimingTicket(false);
     }
-  };
-
-  const togglePick = (categoryId: number, nomineeId: string) => {
-    if (!isVotingLive || alreadyVotedToday) return;
-    if (!hasClaimedTicket) {
-      setErrorMsg(
-        "Please claim your Daily Vote Ticket for today (MYT) first before selecting a nominee."
-      );
-      return;
-    }
-    setErrorMsg(null);
-    setPicks((prev) => {
-      if (prev[categoryId] === nomineeId) {
-        const next = { ...prev };
-        delete next[categoryId];
-        return next;
-      }
-      return { ...prev, [categoryId]: nomineeId };
-    });
   };
 
   const handleCastBallot = async () => {
@@ -379,15 +408,6 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
       </div>
     );
   }
-
-  const totalRenderedCats = visibleTiers.reduce((acc, tier) => {
-    const tierCats = categories.filter((c) => {
-      if (c.tier !== tier) return false;
-      if (unvotedOnly && picks[c.id]) return false;
-      return true;
-    });
-    return acc + tierCats.length;
-  }, 0);
 
   return (
     <PageReveal className="mx-auto max-w-[1380px] px-4 py-8 sm:py-10 pb-40 lg:pb-32 space-y-6">
@@ -653,11 +673,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
         <div className="space-y-10">
           {visibleTiers.map((tier) => {
             const tierMeta = TIER_META[tier];
-            const tierCats = categories.filter((c) => {
-              if (c.tier !== tier) return false;
-              if (unvotedOnly && picks[c.id]) return false;
-              return true;
-            });
+            const tierCats = categoriesByTier[tier] ?? [];
             if (tierCats.length === 0) return null;
 
             return (
@@ -729,12 +745,13 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                             {catNominees.map((nom, idx) => (
                               <FinalistCard
                                 key={nom.id}
+                                categoryId={cat.id}
                                 nominee={nom}
                                 index={idx}
                                 selected={selectedId === nom.id}
                                 disabled={alreadyVotedToday}
                                 showPercentage={showPercentages}
-                                onSelect={() => togglePick(cat.id, nom.id)}
+                                onSelect={togglePick}
                               />
                             ))}
                           </div>

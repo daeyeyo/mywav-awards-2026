@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { getCachedSiteSettings } from "@/lib/server-cache";
 import {
   createAdminSupabaseClient,
   hasSupabaseAdminEnv,
@@ -12,7 +14,7 @@ import {
   isVotingLive,
 } from "@/lib/time";
 import { generateTicketCode } from "@/lib/utils";
-import type { DailyVoteTicket, SiteSettings } from "@/types/database";
+import type { DailyVoteTicket } from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
@@ -50,13 +52,7 @@ export async function GET() {
     ? createAdminSupabaseClient()
     : await createServerSupabaseClient();
 
-  const { data: settingsRow } = await db
-    .from("site_settings")
-    .select("*")
-    .eq("id", 1)
-    .maybeSingle();
-
-  const settings = settingsRow as SiteSettings | null;
+  const settings = await getCachedSiteSettings(db);
   const votingDeployed = isVotingDeployed(settings);
   const votingLive = isVotingLive(settings, now);
 
@@ -116,6 +112,17 @@ export async function POST() {
     );
   }
 
+  const rl = checkRateLimit(`vote-ticket:${session.discordId}`, 20, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many ticket claim attempts. Please wait a moment." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rl.retryAfterSeconds) },
+      }
+    );
+  }
+
   const now = new Date();
   const todayMyt = getMytDateString(now);
   const nextResetAt = getNextMytMidnightIso(now);
@@ -124,13 +131,7 @@ export async function POST() {
     ? createAdminSupabaseClient()
     : await createServerSupabaseClient();
 
-  const { data: settingsRow } = await db
-    .from("site_settings")
-    .select("*")
-    .eq("id", 1)
-    .maybeSingle();
-
-  const settings = settingsRow as SiteSettings | null;
+  const settings = await getCachedSiteSettings(db);
   if (!isVotingLive(settings, now)) {
     return NextResponse.json(
       {
@@ -210,8 +211,20 @@ export async function POST() {
         .eq("vote_date", todayMyt)
         .maybeSingle();
       if (raced) {
+        const racedTicket = raced as DailyVoteTicket;
+        if (racedTicket.used_at) {
+          return NextResponse.json(
+            {
+              error:
+                "You have already used your Daily Vote Ticket for today (MYT). Come back after 00:00 MYT!",
+              code: "TICKET_ALREADY_USED",
+              ticket: racedTicket,
+            },
+            { status: 409 }
+          );
+        }
         return NextResponse.json({
-          ticket: raced,
+          ticket: racedTicket,
           already_claimed: true,
           today_myt: todayMyt,
           next_reset_at: nextResetAt,

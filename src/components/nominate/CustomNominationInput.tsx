@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
@@ -25,12 +25,53 @@ import type {
   DiscordOptionItem,
 } from "@/types/database";
 
+const DISCORD_OPTIONS_CLIENT_TTL_MS = 120_000;
+const discordOptionsCache = new Map<
+  DiscordOptionCategory,
+  { expiresAt: number; options: DiscordOptionItem[] }
+>();
+const discordOptionsInFlight = new Map<
+  DiscordOptionCategory,
+  Promise<DiscordOptionItem[]>
+>();
+
+async function fetchDiscordOptionsClientCached(
+  category: DiscordOptionCategory
+): Promise<DiscordOptionItem[]> {
+  const cached = discordOptionsCache.get(category);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.options;
+  }
+
+  let pending = discordOptionsInFlight.get(category);
+  if (!pending) {
+    pending = fetch(`/api/discord/options?category=${category}`)
+      .then(async (res) => {
+        if (!res.ok) return [] as DiscordOptionItem[];
+        const data = await res.json();
+        const options = (data.options ?? []) as DiscordOptionItem[];
+        discordOptionsCache.set(category, {
+          expiresAt: Date.now() + DISCORD_OPTIONS_CLIENT_TTL_MS,
+          options,
+        });
+        return options;
+      })
+      .finally(() => {
+        discordOptionsInFlight.delete(category);
+      });
+    discordOptionsInFlight.set(category, pending);
+  }
+
+  return pending;
+}
+
 interface CustomNominationInputProps {
   categoryId: number;
   categorySlug?: string;
   value: string;
   onChange: (val: string) => void;
   existingNormalizedValues?: string[];
+  suggestionsOverride?: CustomSuggestion[];
   disabled?: boolean;
 }
 
@@ -58,21 +99,23 @@ function OptionKindIcon({ kind }: { kind: DiscordOptionItem["kind"] }) {
   }
 }
 
-export function CustomNominationInput({
+export const CustomNominationInput = memo(function CustomNominationInput({
   categoryId,
   categorySlug,
   value,
   onChange,
   existingNormalizedValues,
+  suggestionsOverride,
   disabled = false,
 }: CustomNominationInputProps) {
-  const [suggestions, setSuggestions] = useState<CustomSuggestion[]>([]);
+  const [fetchedSuggestions, setFetchedSuggestions] = useState<CustomSuggestion[]>([]);
   const [discordOptions, setDiscordOptions] = useState<DiscordOptionItem[]>([]);
   const [loadingDiscord, setLoadingDiscord] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const discordCategory = mapSlugToDiscordCategory(categorySlug);
+  const suggestions = suggestionsOverride ?? fetchedSuggestions;
 
   // Close dropdown on outside click or Escape
   useEffect(() => {
@@ -95,53 +138,54 @@ export function CustomNominationInput({
     };
   }, []);
 
-  // Fetch community suggestions + optional live Discord options
+  // Fetch community suggestions only if not batched by parent + cached live Discord options
   useEffect(() => {
+    let active = true;
     const controller = new AbortController();
 
-    (async () => {
-      try {
-        const res = await fetch(
-          `/api/nominations/suggestions?category_id=${categoryId}`,
-          { signal: controller.signal }
-        );
-        if (res.ok) {
-          const data = await res.json();
-          setSuggestions(data.suggestions ?? []);
-        }
-      } catch {
-        // ignore abort or network issues
-      }
-    })();
-
-    if (discordCategory) {
-      setLoadingDiscord(true);
+    if (suggestionsOverride === undefined) {
       (async () => {
         try {
           const res = await fetch(
-            `/api/discord/options?category=${discordCategory}`,
+            `/api/nominations/suggestions?category_id=${categoryId}`,
             { signal: controller.signal }
           );
-          if (res.ok) {
+          if (res.ok && active) {
             const data = await res.json();
-            setDiscordOptions((data.options ?? []) as DiscordOptionItem[]);
+            setFetchedSuggestions(data.suggestions ?? []);
           }
         } catch {
-          // graceful fallback to manual/suggestions
-        } finally {
-          if (!controller.signal.aborted) {
-            setLoadingDiscord(false);
-          }
+          // ignore abort or network issues
         }
       })();
+    }
+
+    if (discordCategory) {
+      const cached = discordOptionsCache.get(discordCategory);
+      if (cached && cached.expiresAt > Date.now()) {
+        setDiscordOptions(cached.options);
+        setLoadingDiscord(false);
+      } else {
+        setLoadingDiscord(true);
+        void fetchDiscordOptionsClientCached(discordCategory)
+          .then((options) => {
+            if (active) setDiscordOptions(options);
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            if (active) setLoadingDiscord(false);
+          });
+      }
     } else {
       setDiscordOptions([]);
+      setLoadingDiscord(false);
     }
 
     return () => {
+      active = false;
       controller.abort();
     };
-  }, [categoryId, discordCategory]);
+  }, [categoryId, discordCategory, suggestionsOverride]);
 
   const existingSet = useMemo(() => {
     return new Set(existingNormalizedValues ?? []);
@@ -394,4 +438,4 @@ export function CustomNominationInput({
       )}
     </div>
   );
-}
+});

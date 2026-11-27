@@ -2,8 +2,12 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 export async function middleware(request: NextRequest) {
-  // Never intercept OAuth callback requests so PKCE code-verifier cookies stay intact
-  if (request.nextUrl.pathname.startsWith("/auth/callback")) {
+  const pathname = request.nextUrl.pathname;
+  // Never intercept OAuth callback (keep PKCE cookies intact) or public image proxy
+  if (
+    pathname.startsWith("/auth/callback") ||
+    pathname.startsWith("/api/image-proxy")
+  ) {
     return NextResponse.next();
   }
 

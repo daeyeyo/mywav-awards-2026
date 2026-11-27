@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { CACHE_KEYS, invalidateCacheKey } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { getMytYear } from "@/lib/time";
 import { getDiscordDefaultAvatar } from "@/lib/utils";
@@ -197,6 +198,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
   }
+
+  invalidateCacheKey(CACHE_KEYS.MEMBERS_DIRECTORY);
 
   return NextResponse.json({
     synced_count: rowsToUpsert.length,

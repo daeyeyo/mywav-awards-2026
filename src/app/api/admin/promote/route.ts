@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { CACHE_KEYS, invalidateCacheKey } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { upgradeDiscordAvatarUrl } from "@/lib/utils";
 import type {
@@ -268,6 +269,7 @@ export async function POST(request: NextRequest) {
       totalSkippedIneligible += res.skippedIneligible;
       if (res.missingMigration) missingMigration = true;
     }
+    invalidateCacheKey(CACHE_KEYS.APPROVED_TOP5_NOMINEES);
     return NextResponse.json({
       promoted_count: totalPromoted,
       skipped_ineligible: totalSkippedIneligible,
@@ -299,6 +301,7 @@ export async function POST(request: NextRequest) {
     existingByCatKey,
     topN
   );
+  invalidateCacheKey(CACHE_KEYS.APPROVED_TOP5_NOMINEES);
   return NextResponse.json({
     promoted_count: res.promoted,
     skipped_ineligible: res.skippedIneligible,

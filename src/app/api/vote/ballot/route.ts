@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
-import { MAX_APPROVED_NOMINEES_PER_CATEGORY } from "@/lib/constants";
+import { checkRateLimit } from "@/lib/rate-limit";
+import {
+  getCachedApprovedTop5Nominees,
+  getCachedCategories,
+  getCachedSiteSettings,
+  getCachedVoteTotals,
+} from "@/lib/server-cache";
 import {
   createAdminSupabaseClient,
   hasSupabaseAdminEnv,
@@ -13,34 +19,13 @@ import {
   isVotingDeployed,
   isVotingLive,
 } from "@/lib/time";
-import { generateReceiptCode, upgradeDiscordAvatarUrl } from "@/lib/utils";
+import { generateReceiptCode } from "@/lib/utils";
 import type {
-  Category,
   DailyVoteTicket,
   OfficialNominee,
-  SiteSettings,
 } from "@/types/database";
 
 export const dynamic = "force-dynamic";
-
-function selectTop5ApprovedNominees(nominees: OfficialNominee[]): OfficialNominee[] {
-  const countByCat = new Map<number, number>();
-  const result: OfficialNominee[] = [];
-
-  for (const n of nominees) {
-    if (n.is_approved !== true || n.eligibility_status === "INELIGIBLE") {
-      continue;
-    }
-    const current = countByCat.get(n.category_id) ?? 0;
-    if (current >= MAX_APPROVED_NOMINEES_PER_CATEGORY) {
-      continue;
-    }
-    countByCat.set(n.category_id, current + 1);
-    result.push(n);
-  }
-
-  return result;
-}
 
 export async function GET() {
   const now = new Date();
@@ -52,18 +37,11 @@ export async function GET() {
     ? createAdminSupabaseClient()
     : await createServerSupabaseClient();
 
-  const [{ data: settingsRow }, { data: categories }, { data: nominees }] =
-    await Promise.all([
-      db.from("site_settings").select("*").eq("id", 1).maybeSingle(),
-      db.from("categories").select("*").order("sort_order", { ascending: true }),
-      db
-        .from("official_nominees")
-        .select("*")
-        .order("sort_order", { ascending: true })
-        .order("nomination_count", { ascending: false }),
-    ]);
+  const [settings, categories] = await Promise.all([
+    getCachedSiteSettings(db),
+    getCachedCategories(db),
+  ]);
 
-  const settings = settingsRow as SiteSettings | null;
   const votingDeployed = isVotingDeployed(settings);
   const effectivePhase = getEffectivePhase(settings, now);
   const votingLive = isVotingLive(settings, now);
@@ -78,36 +56,16 @@ export async function GET() {
   const canViewNominees = votingLive || effectivePhase === "PHASE_5_CEREMONY";
 
   let enrichedNominees: OfficialNominee[] = canViewNominees
-    ? selectTop5ApprovedNominees((nominees as OfficialNominee[] | null) ?? []).map(
-        (n) => ({
-          ...n,
-          avatar_url: n.avatar_url
-            ? upgradeDiscordAvatarUrl(n.avatar_url, 512)
-            : null,
-          secondary_avatar_url: n.secondary_avatar_url
-            ? upgradeDiscordAvatarUrl(n.secondary_avatar_url, 512)
-            : null,
-        })
-      )
+    ? await getCachedApprovedTop5Nominees(db)
     : [];
 
   if (showPercentages && enrichedNominees.length > 0 && hasSupabaseAdminEnv()) {
     const admin = createAdminSupabaseClient();
-    const { data: allVotes } = await admin
-      .from("votes")
-      .select("category_id, nominee_id");
-
-    const catTotals = new Map<number, number>();
-    const nomTotals = new Map<string, number>();
-
-    for (const v of allVotes ?? []) {
-      catTotals.set(v.category_id, (catTotals.get(v.category_id) ?? 0) + 1);
-      nomTotals.set(v.nominee_id, (nomTotals.get(v.nominee_id) ?? 0) + 1);
-    }
+    const { catTotals, nomTotals } = await getCachedVoteTotals(admin);
 
     enrichedNominees = enrichedNominees.map((nom) => {
-      const catTotal = catTotals.get(nom.category_id) ?? 0;
-      const count = nomTotals.get(nom.id) ?? 0;
+      const catTotal = catTotals[nom.category_id] ?? 0;
+      const count = nomTotals[nom.id] ?? 0;
       const pct = catTotal > 0 ? Math.round((count / catTotal) * 1000) / 10 : 0;
       return {
         ...nom,
@@ -155,7 +113,7 @@ export async function GET() {
     show_percentages: showPercentages,
     today_myt: todayMyt,
     next_reset_at: nextResetAt,
-    categories: (categories as Category[] | null) ?? [],
+    categories,
     nominees: enrichedNominees,
     today_ticket: todayTicket,
     today_ballot: todayBallot,
@@ -178,6 +136,17 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const rl = checkRateLimit(`vote-ballot:${session.discordId}`, 15, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many ballot submissions. Please wait a moment." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rl.retryAfterSeconds) },
+      }
+    );
+  }
+
   const now = new Date();
   const todayMyt = getMytDateString(now);
 
@@ -185,13 +154,7 @@ export async function POST(request: NextRequest) {
     ? createAdminSupabaseClient()
     : await createServerSupabaseClient();
 
-  const { data: settingsRow } = await db
-    .from("site_settings")
-    .select("*")
-    .eq("id", 1)
-    .maybeSingle();
-
-  const settings = settingsRow as SiteSettings | null;
+  const settings = await getCachedSiteSettings(db);
   if (!isVotingLive(settings, now)) {
     return NextResponse.json(
       {
@@ -311,20 +274,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Load approved & eligible nominees and enforce Top 5 per category
-  const { data: allOfficial, error: nomErr } = await db
-    .from("official_nominees")
-    .select("*")
-    .order("sort_order", { ascending: true })
-    .order("nomination_count", { ascending: false });
-
-  if (nomErr) {
-    return NextResponse.json({ error: nomErr.message }, { status: 500 });
-  }
-
-  const approvedTop5 = selectTop5ApprovedNominees(
-    (allOfficial as OfficialNominee[] | null) ?? []
-  );
+  // Load approved & eligible Top 5 finalists from shared cache
+  const approvedTop5 = await getCachedApprovedTop5Nominees(db);
   const approvedTop5Map = new Map<string, OfficialNominee>();
   for (const n of approvedTop5) {
     approvedTop5Map.set(n.id, n);
@@ -351,6 +302,16 @@ export async function POST(request: NextRequest) {
 
   const { error: votesInsertErr } = await db.from("votes").insert(voteRows);
   if (votesInsertErr) {
+    if (votesInsertErr.code === "23505") {
+      return NextResponse.json(
+        {
+          error:
+            "Your Daily Vote Ticket for today (UTC+8) has already been used. Come back after 00:00 MYT!",
+          code: "TICKET_ALREADY_USED",
+        },
+        { status: 409 }
+      );
+    }
     return NextResponse.json({ error: votesInsertErr.message }, { status: 500 });
   }
 
@@ -368,6 +329,16 @@ export async function POST(request: NextRequest) {
     .single();
 
   if (ballotErr) {
+    if (ballotErr.code === "23505") {
+      return NextResponse.json(
+        {
+          error:
+            "Your Daily Vote Ticket for today (UTC+8) has already been used. Come back after 00:00 MYT!",
+          code: "TICKET_ALREADY_USED",
+        },
+        { status: 409 }
+      );
+    }
     // Roll back votes if ballot insertion failed
     await db
       .from("votes")

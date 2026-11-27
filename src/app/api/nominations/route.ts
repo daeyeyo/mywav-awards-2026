@@ -1,5 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
+import {
+  CACHE_KEYS,
+  getCachedCategories,
+  getCachedSiteSettings,
+  invalidateCacheKey,
+} from "@/lib/server-cache";
 import {
   createAdminSupabaseClient,
   hasSupabaseAdminEnv,
@@ -11,7 +18,7 @@ import {
   normalizeDuoPair,
 } from "@/lib/constants";
 import { getEffectivePhase } from "@/lib/time";
-import type { Category, Nomination, SiteSettings } from "@/types/database";
+import type { Nomination } from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
@@ -19,13 +26,8 @@ async function getDbAndPhase() {
   const db = hasSupabaseAdminEnv()
     ? createAdminSupabaseClient()
     : await createServerSupabaseClient();
-  const { data: settings } = await db
-    .from("site_settings")
-    .select("*")
-    .eq("id", 1)
-    .maybeSingle();
-
-  const phase = getEffectivePhase(settings as SiteSettings | null);
+  const settings = await getCachedSiteSettings(db);
+  const phase = getEffectivePhase(settings);
   return { db, phase };
 }
 
@@ -115,6 +117,17 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const rl = checkRateLimit(`nom-write:${session.discordId}`, 40, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "You are submitting too quickly. Please wait a moment." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rl.retryAfterSeconds) },
+      }
+    );
+  }
+
   const { db, phase } = await getDbAndPhase();
   if (phase !== "PHASE_1_NOMINATION") {
     return NextResponse.json(
@@ -132,17 +145,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid category_id" }, { status: 400 });
   }
 
-  const { data: catRow, error: catErr } = await db
-    .from("categories")
-    .select("*")
-    .eq("id", categoryId)
-    .maybeSingle();
+  const allCategories = await getCachedCategories(db);
+  const category = allCategories.find((c) => c.id === categoryId);
 
-  if (catErr || !catRow) {
+  if (!category) {
     return NextResponse.json({ error: "Category not found" }, { status: 404 });
   }
 
-  const category = catRow as Category;
   const maxSlots = getMaxNominationsForCategory(category.category_type);
 
   // Fetch existing nominations by this user in this category
@@ -288,6 +297,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: insertErr.message }, { status: 500 });
   }
 
+  if (category.category_type === "CUSTOM") {
+    invalidateCacheKey(CACHE_KEYS.CUSTOM_SUGGESTIONS);
+  }
   const [hydrated] = await hydrateNominations(db, [saved as Nomination]);
   return NextResponse.json({ nomination: hydrated });
 }
@@ -300,6 +312,17 @@ export async function PATCH(request: NextRequest) {
     !session.isVerifiedMember
   ) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const rl = checkRateLimit(`nom-write:${session.discordId}`, 40, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "You are updating too quickly. Please wait a moment." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rl.retryAfterSeconds) },
+      }
+    );
   }
 
   const { db, phase } = await getDbAndPhase();
@@ -354,6 +377,17 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const rl = checkRateLimit(`nom-write:${session.discordId}`, 40, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many requests. Please wait a moment." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rl.retryAfterSeconds) },
+      }
+    );
+  }
+
   const { db, phase } = await getDbAndPhase();
   if (phase !== "PHASE_1_NOMINATION") {
     return NextResponse.json(
@@ -367,14 +401,19 @@ export async function DELETE(request: NextRequest) {
   const categoryIdParam = searchParams.get("category_id");
 
   if (nominationId) {
-    const { error } = await db
+    const { data: deleted, error } = await db
       .from("nominations")
       .delete()
       .eq("id", nominationId)
-      .eq("nominator_discord_id", session.discordId);
+      .eq("nominator_discord_id", session.discordId)
+      .select("custom_normalized")
+      .maybeSingle();
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    if (deleted?.custom_normalized) {
+      invalidateCacheKey(CACHE_KEYS.CUSTOM_SUGGESTIONS);
     }
     return NextResponse.json({ ok: true, deleted_id: nominationId });
   }
@@ -397,5 +436,6 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
+  invalidateCacheKey(CACHE_KEYS.CUSTOM_SUGGESTIONS);
   return NextResponse.json({ ok: true, cleared_category_id: categoryId });
 }

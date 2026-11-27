@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { getCachedMembersDirectory } from "@/lib/server-cache";
 import {
   createAdminSupabaseClient,
   hasSupabaseAdminEnv,
@@ -17,9 +19,28 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  const rl = checkRateLimit(
+    `member-search:${session.discordId ?? "anon"}`,
+    120,
+    60_000
+  );
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many search requests. Slow down briefly." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rl.retryAfterSeconds) },
+      }
+    );
+  }
+
   const { searchParams } = new URL(request.url);
   const rawQuery = (searchParams.get("q") ?? "").trim().replace(/^@+/, "");
   const joinedYearParam = searchParams.get("joined_year");
+  const joinedYear =
+    joinedYearParam && /^\d{4}$/.test(joinedYearParam)
+      ? Number(joinedYearParam)
+      : null;
   const limit = Math.min(
     30,
     Math.max(1, Number(searchParams.get("limit") ?? 20))
@@ -28,6 +49,33 @@ export async function GET(request: NextRequest) {
   const supabase = hasSupabaseAdminEnv()
     ? createAdminSupabaseClient()
     : await createServerSupabaseClient();
+
+  const cachedDir = await getCachedMembersDirectory(supabase);
+  if (cachedDir) {
+    const qLower = rawQuery.toLowerCase();
+    const matches = [];
+    for (const m of cachedDir) {
+      if (joinedYear !== null && m.joined_year !== joinedYear) continue;
+      if (qLower.length > 0) {
+        const hit =
+          m.display_name.toLowerCase().includes(qLower) ||
+          m.username.toLowerCase().includes(qLower) ||
+          m.discord_id.toLowerCase().includes(qLower);
+        if (!hit) continue;
+      }
+      matches.push(m);
+      if (matches.length >= limit) break;
+    }
+
+    return NextResponse.json(
+      { members: matches },
+      {
+        headers: {
+          "Cache-Control": "private, max-age=15, stale-while-revalidate=30",
+        },
+      }
+    );
+  }
 
   let query = supabase
     .from("server_members")
@@ -48,8 +96,8 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  if (joinedYearParam && /^\d{4}$/.test(joinedYearParam)) {
-    query = query.eq("joined_year", Number(joinedYearParam));
+  if (joinedYear !== null) {
+    query = query.eq("joined_year", joinedYear);
   }
 
   const { data, error } = await query;
@@ -57,5 +105,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ members: data ?? [] });
+  return NextResponse.json(
+    { members: data ?? [] },
+    {
+      headers: {
+        "Cache-Control": "private, max-age=15, stale-while-revalidate=30",
+      },
+    }
+  );
 }

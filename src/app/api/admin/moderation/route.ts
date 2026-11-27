@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { getCachedCategories } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { stringSimilarity } from "@/lib/constants";
 import { getMytDateString } from "@/lib/time";
 import type {
-  Category,
   EligibilityStatus,
   Nomination,
   NominationReview,
@@ -24,28 +24,26 @@ export async function GET() {
   const todayMyt = getMytDateString(new Date());
 
   const [
-    { data: categories },
+    catList,
     { data: nominations },
     { data: members },
     { data: officialNominees },
-    { count: memberCount },
     { count: voteCount },
     reviewsRes,
     ticketsRes,
   ] = await Promise.all([
-    admin.from("categories").select("*").order("sort_order", { ascending: true }),
+    getCachedCategories(admin),
     admin.from("nominations").select("*"),
-    admin.from("server_members").select("*").eq("is_bot", false),
+    admin
+      .from("server_members")
+      .select("discord_id, username, display_name, avatar_url, joined_year")
+      .eq("is_bot", false),
     admin
       .from("official_nominees")
       .select("*")
       .order("category_id", { ascending: true })
       .order("sort_order", { ascending: true })
       .order("nomination_count", { ascending: false }),
-    admin
-      .from("server_members")
-      .select("*", { count: "exact", head: true })
-      .eq("is_bot", false),
     admin.from("votes").select("*", { count: "exact", head: true }),
     admin.from("nomination_reviews").select("*"),
     admin
@@ -66,8 +64,9 @@ export async function GET() {
           ticketsRes.error.message.includes("daily_vote_tickets"))
     );
 
+  const memberList = (members as ServerMember[] | null) ?? [];
   const memberMap = new Map<string, ServerMember>();
-  for (const m of (members as ServerMember[] | null) ?? []) {
+  for (const m of memberList) {
     memberMap.set(m.discord_id, m);
   }
 
@@ -76,8 +75,13 @@ export async function GET() {
     reviewMap.set(`${r.category_id}:${r.candidate_key}`, r);
   }
 
-  const catList = (categories as Category[] | null) ?? [];
   const nomList = (nominations as Nomination[] | null) ?? [];
+  const nomsByCat = new Map<number, Nomination[]>();
+  for (const n of nomList) {
+    const arr = nomsByCat.get(n.category_id);
+    if (arr) arr.push(n);
+    else nomsByCat.set(n.category_id, [n]);
+  }
   const officialList = (officialNominees as OfficialNominee[] | null) ?? [];
 
   // Tally Member & Duo categories
@@ -139,7 +143,7 @@ export async function GET() {
   }
 
   for (const cat of catList) {
-    const catNoms = nomList.filter((n) => n.category_id === cat.id);
+    const catNoms = nomsByCat.get(cat.id) ?? [];
     const promotedSet = promotedKeysByCat.get(cat.id) ?? new Set<string>();
 
     if (cat.category_type === "MEMBER") {
@@ -314,7 +318,7 @@ export async function GET() {
 
   return NextResponse.json({
     stats: {
-      total_members: memberCount ?? 0,
+      total_members: memberList.length,
       total_nominations: nomList.length,
       total_official_nominees: officialList.length,
       total_votes: voteCount ?? 0,

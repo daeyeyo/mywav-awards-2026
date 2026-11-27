@@ -1,14 +1,17 @@
 import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
 import { MAX_APPROVED_NOMINEES_PER_CATEGORY } from "@/lib/constants";
+import {
+  fetchAllVoteTotalsUncached,
+  getCachedCategories,
+  getCachedSiteSettings,
+} from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { getEffectivePhase } from "@/lib/time";
 import { upgradeDiscordAvatarUrl } from "@/lib/utils";
 import type {
-  Category,
   OfficialNominee,
   ServerMember,
-  SiteSettings,
 } from "@/types/database";
 
 export const dynamic = "force-dynamic";
@@ -20,43 +23,48 @@ export async function GET() {
   }
 
   const admin = createAdminSupabaseClient();
-  const [
-    { data: settingsRow },
-    { data: categories },
-    { data: nominees },
-    { data: votes },
-    { data: members },
-  ] = await Promise.all([
-    admin.from("site_settings").select("*").eq("id", 1).maybeSingle(),
-    admin.from("categories").select("*").order("sort_order", { ascending: true }),
-    admin
-      .from("official_nominees")
-      .select("*")
-      .order("sort_order", { ascending: true })
-      .order("nomination_count", { ascending: false }),
-    admin.from("votes").select("category_id, nominee_id"),
-    admin.from("server_members").select("discord_id, username, display_name, avatar_url"),
-  ]);
+  const [settingsRow, catList, { data: nominees }, voteTotals] =
+    await Promise.all([
+      getCachedSiteSettings(admin),
+      getCachedCategories(admin),
+      admin
+        .from("official_nominees")
+        .select("*")
+        .order("sort_order", { ascending: true })
+        .order("nomination_count", { ascending: false }),
+      fetchAllVoteTotalsUncached(admin),
+    ]);
 
-  const effectivePhase = getEffectivePhase(settingsRow as SiteSettings | null);
-  const catList = (categories as Category[] | null) ?? [];
+  const effectivePhase = getEffectivePhase(settingsRow);
   const nomList = (nominees as OfficialNominee[] | null) ?? [];
 
-  const memberMap = new Map<string, Pick<ServerMember, "discord_id" | "username" | "display_name" | "avatar_url">>();
-  for (const m of (members as Array<Pick<ServerMember, "discord_id" | "username" | "display_name" | "avatar_url">> | null) ?? []) {
-    memberMap.set(m.discord_id, m);
+  const referencedIds = new Set<string>();
+  for (const n of nomList) {
+    if (n.target_discord_id) referencedIds.add(n.target_discord_id);
+    if (n.duo_member_1_id) referencedIds.add(n.duo_member_1_id);
+    if (n.duo_member_2_id) referencedIds.add(n.duo_member_2_id);
   }
 
-  const catVoteTotals = new Map<number, number>();
-  const nomVoteTotals = new Map<string, number>();
-
-  for (const v of votes ?? []) {
-    catVoteTotals.set(v.category_id, (catVoteTotals.get(v.category_id) ?? 0) + 1);
-    nomVoteTotals.set(v.nominee_id, (nomVoteTotals.get(v.nominee_id) ?? 0) + 1);
+  const memberMap = new Map<
+    string,
+    Pick<ServerMember, "discord_id" | "username" | "display_name" | "avatar_url">
+  >();
+  if (referencedIds.size > 0) {
+    const { data: members } = await admin
+      .from("server_members")
+      .select("discord_id, username, display_name, avatar_url")
+      .in("discord_id", Array.from(referencedIds));
+    for (const m of (members as Array<
+      Pick<ServerMember, "discord_id" | "username" | "display_name" | "avatar_url">
+    > | null) ?? []) {
+      memberMap.set(m.discord_id, m);
+    }
   }
+
+  const { catTotals, nomTotals } = voteTotals;
 
   const categoriesWithResults = catList.map((cat) => {
-    const totalVotes = catVoteTotals.get(cat.id) ?? 0;
+    const totalVotes = catTotals[cat.id] ?? 0;
     const rawForCat = nomList.filter(
       (n) => n.category_id === cat.id && n.eligibility_status !== "INELIGIBLE"
     );
@@ -69,7 +77,7 @@ export async function GET() {
         : rawForCat.slice(0, MAX_APPROVED_NOMINEES_PER_CATEGORY);
 
     const catNominees = sourceNominees.map((n) => {
-      const count = nomVoteTotals.get(n.id) ?? 0;
+      const count = nomTotals[n.id] ?? 0;
       const pct =
         totalVotes > 0 ? Math.round((count / totalVotes) * 1000) / 10 : 0;
 
