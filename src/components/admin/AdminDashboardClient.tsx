@@ -28,9 +28,8 @@ import {
 } from "lucide-react";
 import {
   MAX_APPROVED_NOMINEES_PER_CATEGORY,
-  MOTM_TITLE_OPTIONS,
   PHASE_META,
-  isMotmTitleCategory,
+  getPredefinedCategoryConfig,
   normalizeCustomValue,
 } from "@/lib/constants";
 import { DURATIONS, MAC_EASE } from "@/lib/motion";
@@ -979,16 +978,24 @@ export function AdminDashboardClient({
     () => categories.find((c) => c.id === selectedCustomCatId) ?? null,
     [categories, selectedCustomCatId]
   );
-  const isSelectedCustomMotm = selectedCustomCat
-    ? isMotmTitleCategory(selectedCustomCat)
-    : false;
+  const selectedCustomPredefined = useMemo(
+    () =>
+      selectedCustomCat
+        ? getPredefinedCategoryConfig(selectedCustomCat)
+        : null,
+    [selectedCustomCat]
+  );
   const selectedManualCat = useMemo(
     () => categories.find((c) => c.id === manualCatId) ?? null,
     [categories, manualCatId]
   );
-  const isSelectedManualMotm = selectedManualCat
-    ? isMotmTitleCategory(selectedManualCat)
-    : false;
+  const selectedManualPredefined = useMemo(
+    () =>
+      selectedManualCat
+        ? getPredefinedCategoryConfig(selectedManualCat)
+        : null,
+    [selectedManualCat]
+  );
   const votingDeployed = settings.voting_deployed === true;
 
   return (
@@ -1747,12 +1754,11 @@ export function AdminDashboardClient({
                 </div>
               </div>
 
-              {isSelectedCustomMotm && (
+              {selectedCustomPredefined && (
                 <div className="rounded-xl border border-gold-400/30 bg-gold-500/[0.08] px-3.5 py-2.5 text-xs text-gold-100">
-                  Predefined list active: nominators pick directly from the 9
-                  official MOTM titles. Review eligibility below and click{" "}
-                  <strong>Promote Top 5 Eligible</strong> (or merge any legacy
-                  entries on the right).
+                  {selectedCustomPredefined.adminBannerLabel} Review eligibility
+                  below and click <strong>Promote Top 5 Eligible</strong> (or
+                  merge any legacy entries on the right).
                 </div>
               )}
 
@@ -1952,19 +1958,25 @@ export function AdminDashboardClient({
                   placeholder='e.g. "Kotone Bot"'
                   className="input-apple h-10 w-full px-3.5 text-sm"
                 />
-                {isSelectedCustomMotm && (
+                {selectedCustomPredefined && (
                   <div className="pt-1 space-y-1.5">
                     <div className="text-[11px] text-zinc-400">
-                      Quick-pick exact MOTM title:
+                      {selectedCustomPredefined.adminQuickPickLabel}
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {MOTM_TITLE_OPTIONS.map((title) => (
+                    <div
+                      className={cn(
+                        "flex flex-wrap gap-1.5",
+                        selectedCustomPredefined.options.length > 10 &&
+                          "max-h-40 overflow-y-auto pr-1"
+                      )}
+                    >
+                      {selectedCustomPredefined.options.map((title) => (
                         <button
                           key={title}
                           type="button"
                           onClick={() => setMergeTitle(title)}
                           className={cn(
-                            "rounded-full border px-2.5 py-1 text-[11px] transition pressable",
+                            "rounded-full border px-2.5 py-1 text-[11px] transition pressable text-left",
                             mergeTitle === title
                               ? "border-gold-400 bg-gold-500/20 text-gold-200 font-semibold"
                               : "border-white/[0.1] bg-[#14141C] text-zinc-300 hover:border-gold-400/40 hover:text-white"
@@ -2036,9 +2048,12 @@ export function AdminDashboardClient({
                     const nextCatId = Number(e.target.value);
                     setManualCatId(nextCatId);
                     const nextCat = categories.find((c) => c.id === nextCatId);
-                    if (nextCat && isMotmTitleCategory(nextCat)) {
+                    const nextPredefined = nextCat
+                      ? getPredefinedCategoryConfig(nextCat)
+                      : null;
+                    if (nextPredefined) {
                       setManualTitle((prev) =>
-                        MOTM_TITLE_OPTIONS.some((opt) => opt === prev)
+                        nextPredefined.options.some((opt) => opt === prev)
                           ? prev
                           : ""
                       );
@@ -2052,16 +2067,16 @@ export function AdminDashboardClient({
                     </option>
                   ))}
                 </select>
-                {isSelectedManualMotm ? (
+                {selectedManualPredefined ? (
                   <select
                     value={manualTitle}
                     onChange={(e) => setManualTitle(e.target.value)}
                     className="input-apple h-9 bg-[#121218] px-3 text-xs"
                   >
                     <option value="" className="bg-[#121218]">
-                      Select MOTM title *
+                      {selectedManualPredefined.adminManualPlaceholder}
                     </option>
-                    {MOTM_TITLE_OPTIONS.map((title) => (
+                    {selectedManualPredefined.options.map((title) => (
                       <option
                         key={title}
                         value={title}

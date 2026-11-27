@@ -1,6 +1,7 @@
 import { HomeClient } from "@/components/HomeClient";
 import { getSessionContext } from "@/lib/auth";
 import { CATEGORIES_SEED } from "@/lib/categories-seed";
+import { normalizeCategoriesDisplay } from "@/lib/constants";
 import {
   createServerSupabaseClient,
   hasSupabaseEnv,
@@ -43,7 +44,9 @@ export default async function HomePage() {
           .order("sort_order", { ascending: true }),
       ]);
       if (settingsRow) settings = settingsRow as SiteSettings;
-      if (catRows && catRows.length > 0) categories = catRows as Category[];
+      if (catRows && catRows.length > 0) {
+        categories = normalizeCategoriesDisplay(catRows as Category[]);
+      }
     } catch {
       // Render gracefully with fallback data if DB is not seeded yet
     }

@@ -143,8 +143,8 @@ export const CATEGORIES_SEED: CategorySeedItem[] = [
   },
   {
     slug: "mywav-weekly-event",
-    name: "MYWAV Weekly Event of the Year",
-    description: "Favourite recurring community event",
+    name: "MYWAV Event of the Year",
+    description: "Favourite MYWAV community event of 2026",
     tier: "TIER_2",
     category_type: "CUSTOM",
     sort_order: 17,

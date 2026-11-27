@@ -1,6 +1,7 @@
 import { NominationPortalClient } from "@/components/nominate/NominationPortalClient";
 import { getSessionContext } from "@/lib/auth";
 import { CATEGORIES_SEED } from "@/lib/categories-seed";
+import { normalizeCategoriesDisplay } from "@/lib/constants";
 import {
   createServerSupabaseClient,
   hasSupabaseEnv,
@@ -33,7 +34,7 @@ export default async function NominatePage() {
         effectivePhase = getEffectivePhase(settingsRow as SiteSettings);
       }
       if (catRows && catRows.length > 0) {
-        categories = catRows as Category[];
+        categories = normalizeCategoriesDisplay(catRows as Category[]);
       }
     } catch {
       // Fallback

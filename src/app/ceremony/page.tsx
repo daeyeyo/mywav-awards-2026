@@ -1,7 +1,10 @@
 import { CeremonyHubClient } from "@/components/ceremony/CeremonyHubClient";
 import { getSessionContext } from "@/lib/auth";
 import { CATEGORIES_SEED } from "@/lib/categories-seed";
-import { MAX_APPROVED_NOMINEES_PER_CATEGORY } from "@/lib/constants";
+import {
+  MAX_APPROVED_NOMINEES_PER_CATEGORY,
+  normalizeCategoriesDisplay,
+} from "@/lib/constants";
 import {
   createAdminSupabaseClient,
   hasSupabaseAdminEnv,
@@ -54,7 +57,9 @@ export default async function CeremonyPage() {
       ]);
 
       if (settingsRow) settings = settingsRow as SiteSettings;
-      if (catRows && catRows.length > 0) categories = catRows as Category[];
+      if (catRows && catRows.length > 0) {
+        categories = normalizeCategoriesDisplay(catRows as Category[]);
+      }
 
       const effectivePhase = getEffectivePhase(settings);
       const canShowFinalists =

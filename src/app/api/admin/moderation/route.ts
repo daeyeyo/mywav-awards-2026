@@ -3,9 +3,9 @@ import { getSessionContext } from "@/lib/auth";
 import { getCachedCategories } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import {
-  isMotmTitleCategory,
+  getPredefinedCategoryConfig,
   normalizeCustomValue,
-  resolveMotmTitleOption,
+  resolvePredefinedCategoryOption,
   stringSimilarity,
 } from "@/lib/constants";
 import { getMytDateString } from "@/lib/time";
@@ -251,7 +251,7 @@ export async function GET() {
             b.count - a.count || a.display_name.localeCompare(b.display_name)
         );
     } else {
-      const isMotm = isMotmTitleCategory(cat);
+      const predefined = getPredefinedCategoryConfig(cat);
       const counts = new Map<
         string,
         { labels: Set<string>; voters: Set<string>; reasons: string[] }
@@ -260,7 +260,9 @@ export async function GET() {
         const norm = (n.custom_normalized ?? "").trim();
         const raw = (n.custom_value ?? "").trim();
         if (!norm || !raw) continue;
-        const displayLabel = isMotm ? (resolveMotmTitleOption(raw) ?? raw) : raw;
+        const displayLabel = predefined
+          ? (resolvePredefinedCategoryOption(cat, raw) ?? raw)
+          : raw;
         const cur = counts.get(norm) ?? {
           labels: new Set<string>(),
           voters: new Set<string>(),

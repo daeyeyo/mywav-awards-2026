@@ -617,7 +617,7 @@ export function LiveCeremonyClient() {
                         )}
 
                         <div className="relative z-10 w-full">
-                          <div className="font-display text-base font-bold text-white truncate">
+                          <div className="font-display text-base font-bold text-white break-words leading-snug">
                             {nom.display_name}
                           </div>
                           {nom.subtitle && (

@@ -90,7 +90,12 @@ export const PredefinedOptionSelect = memo(function PredefinedOptionSelect({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-2">
+        <div
+          className={cn(
+            "grid grid-cols-1 xl:grid-cols-2 gap-2",
+            options.length > 10 && "max-h-[360px] overflow-y-auto pr-1"
+          )}
+        >
           {filteredOptions.map((option) => {
             const norm = normalizeCustomValue(option);
             const alreadyAdded = existingSet.has(norm);

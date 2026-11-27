@@ -9,7 +9,8 @@ import {
   isVotingLive,
 } from "@/lib/time";
 import { CATEGORIES_SEED } from "@/lib/categories-seed";
-import type { SiteSettings } from "@/types/database";
+import { normalizeCategoriesDisplay } from "@/lib/constants";
+import type { Category, SiteSettings } from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
@@ -72,7 +73,7 @@ export async function GET() {
     server_now: now.toISOString(),
     today_myt: getMytDateString(now),
     next_myt_midnight: getNextMytMidnightIso(now),
-    categories: categories ?? [],
+    categories: normalizeCategoriesDisplay((categories as Category[] | null) ?? []),
     session,
   });
 }

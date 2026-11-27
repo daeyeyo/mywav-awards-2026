@@ -43,7 +43,7 @@ VALUES
   ('mywav-mobile-gamer', 'MYWAV Mobile Gamer of the Year', 'Carrying lobbies from mobile', 'TIER_2', 'MEMBER', 14),
   ('mywav-motm-title', 'MYWAV MOTM Title of the Year', 'Most legendary Member of the Month title', 'TIER_2', 'CUSTOM', 15),
   ('mywav-giveaway-game', 'MYWAV Giveaway Game of the Year', 'Best giveaway / event game hosted in MYWAV', 'TIER_2', 'CUSTOM', 16),
-  ('mywav-weekly-event', 'MYWAV Weekly Event of the Year', 'Favourite recurring community event', 'TIER_2', 'CUSTOM', 17),
+  ('mywav-weekly-event', 'MYWAV Event of the Year', 'Favourite MYWAV community event of 2026', 'TIER_2', 'CUSTOM', 17),
 
   -- TIER 3: MYWAV DAESANG AWARDS
   ('mywav-manager', 'MYWAV Manager of the Year', 'Staff / mod / organizer keeping MYWAV thriving', 'TIER_3', 'MEMBER', 18),

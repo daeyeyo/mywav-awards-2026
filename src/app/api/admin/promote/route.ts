@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
 import {
-  isMotmTitleCategory,
+  getPredefinedCategoryConfig,
+  normalizeCategoriesDisplay,
   normalizeCustomValue,
-  resolveMotmTitleOption,
+  resolvePredefinedCategoryOption,
 } from "@/lib/constants";
 import { CACHE_KEYS, invalidateCacheKey } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
@@ -196,7 +197,7 @@ async function promoteForCategory(
   }
 
   if (cat.category_type === "CUSTOM") {
-    const isMotm = isMotmTitleCategory(cat);
+    const predefined = getPredefinedCategoryConfig(cat);
     const counts = new Map<
       string,
       { voters: Set<string>; variants: Map<string, number> }
@@ -207,7 +208,9 @@ async function promoteForCategory(
       const raw = (n.custom_value ?? "").trim();
       const norm = (n.custom_normalized ?? normalizeCustomValue(raw)).trim();
       if (!norm || !raw) continue;
-      const displayLabel = isMotm ? (resolveMotmTitleOption(raw) ?? raw) : raw;
+      const displayLabel = predefined
+        ? (resolvePredefinedCategoryOption(cat, raw) ?? raw)
+        : raw;
       const cur = counts.get(norm) ?? {
         voters: new Set<string>(),
         variants: new Map<string, number>(),
@@ -262,7 +265,7 @@ async function promoteForCategory(
           category_id: cat.id,
           nominee_type: "CUSTOM",
           display_name: info.displayName,
-          subtitle: isMotm ? "MOTM Title" : "Community Nominee",
+          subtitle: predefined?.defaultSubtitle ?? "Community Nominee",
           nomination_count: info.count,
           sort_order: idx + 1,
         };
@@ -330,7 +333,9 @@ export async function POST(request: NextRequest) {
     admin.from("nomination_reviews").select("*"),
   ]);
 
-  const catList = (categories as Category[] | null) ?? [];
+  const catList = normalizeCategoriesDisplay(
+    (categories as Category[] | null) ?? []
+  );
   const nomList = (nominations as Nomination[] | null) ?? [];
   const memberMap = new Map<string, ServerMember>();
   for (const m of (members as ServerMember[] | null) ?? []) {

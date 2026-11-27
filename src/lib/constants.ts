@@ -230,6 +230,222 @@ export function resolveMotmTitleOption(raw: string): MotmTitleOption | null {
   return MOTM_TITLE_BY_NORMALIZED.get(normalized) ?? null;
 }
 
+export const EVENT_OF_THE_YEAR_OPTIONS = [
+  "Jiyeon and Mizu Birthday Giveaway Week (2nd Year Edition)",
+  "WAVE to WAV 1st Cup Sleeve Event",
+  "Ticer's Retirement X/Twitter Giveaway",
+  "MYWAV ED, Badge War: Anniversary Crest",
+  "Voting Giveaway for LOVE&POP Pt.1",
+  "Malaysian WAV Merdeka Giveaway",
+  "BABY FLOWER MV Release Watch Party",
+  "ANDLESS Tour HelloLive Streaming",
+  "Podcast KYO: Ask Me Anything",
+  "MY SECRET NEW ZONE Tour HelloLive Streaming",
+  "KYOKAZU Podcast",
+] as const;
+
+export type EventOfTheYearOption = (typeof EVENT_OF_THE_YEAR_OPTIONS)[number];
+
+export const GIVEAWAY_GAME_OPTIONS = [
+  "Yap Weekly",
+  "Bingo",
+  "Guess Who",
+  "Find the Hidden Member",
+  "Hunger Game",
+  "Spin the Wheel",
+  "tripleS Music Trivia (Badge War Edition)",
+  "tripleS Word Search",
+  "Guess the tripleS Objekt",
+  "Find the Impostor (Badge War Edition)",
+  'Profil Terpaling Kreatif ("Most Creative Profile")',
+  'Menangkap Bendera ("Capture the Flag")',
+  "Teka Lirik Lagu tripleS",
+  "Find the Impostor (Merdeka Edition)",
+  "Ujian Mendengar: Teka Lagu tripleS (Merdeka Edition)",
+  "Susun Semula Huruf",
+  "Malaysia Quizizz Giveaway",
+] as const;
+
+export type GiveawayGameOption = (typeof GIVEAWAY_GAME_OPTIONS)[number];
+
+const EVENT_OPTION_BY_NORMALIZED = new Map<string, EventOfTheYearOption>(
+  EVENT_OF_THE_YEAR_OPTIONS.map((opt) => [normalizeCustomValue(opt), opt])
+);
+
+const GIVEAWAY_GAME_BY_NORMALIZED = new Map<string, GiveawayGameOption>(
+  GIVEAWAY_GAME_OPTIONS.map((opt) => [normalizeCustomValue(opt), opt])
+);
+
+export function isGiveawayGameCategory(category: {
+  slug?: string | null;
+  name?: string | null;
+}): boolean {
+  const slug = (category.slug ?? "").trim().toLowerCase();
+  if (
+    slug === "mywav-giveaway-game" ||
+    slug === "giveaway-game" ||
+    slug === "giveaway-game-of-the-year" ||
+    slug.includes("giveaway-game") ||
+    slug.includes("giveaway_game")
+  ) {
+    return true;
+  }
+
+  const name = (category.name ?? "").trim().toLowerCase();
+  return name.includes("giveaway game");
+}
+
+export function isEventOfTheYearCategory(category: {
+  slug?: string | null;
+  name?: string | null;
+}): boolean {
+  const slug = (category.slug ?? "").trim().toLowerCase();
+  if (
+    slug === "mywav-weekly-event" ||
+    slug === "mywav-event" ||
+    slug === "mywav-event-of-the-year" ||
+    slug === "event-of-the-year" ||
+    slug === "weekly-event" ||
+    slug.includes("weekly-event") ||
+    slug.includes("weekly_event") ||
+    slug.includes("event-of-the-year") ||
+    slug.includes("event_of_the_year")
+  ) {
+    return true;
+  }
+
+  const name = (category.name ?? "").trim().toLowerCase();
+  return (
+    name.includes("weekly event") ||
+    (name.includes("event of the year") && !name.includes("giveaway"))
+  );
+}
+
+export interface PredefinedCategoryConfig {
+  key: "motm_title" | "giveaway_game" | "event_of_the_year";
+  options: readonly string[];
+  lookupMap: ReadonlyMap<string, string>;
+  selectLabel: string;
+  filterPlaceholder: string;
+  defaultSubtitle: string;
+  emptyError: string;
+  invalidError: string;
+  duplicateError: string;
+  adminBannerLabel: string;
+  adminQuickPickLabel: string;
+  adminManualPlaceholder: string;
+}
+
+const PREDEFINED_CONFIGS: Record<
+  PredefinedCategoryConfig["key"],
+  PredefinedCategoryConfig
+> = {
+  motm_title: {
+    key: "motm_title",
+    options: MOTM_TITLE_OPTIONS,
+    lookupMap: MOTM_TITLE_BY_NORMALIZED,
+    selectLabel: "Choose from 9 official MOTM titles",
+    filterPlaceholder: "Filter MOTM titles or member names...",
+    defaultSubtitle: "MOTM Title",
+    emptyError: "Select an MOTM title from the list first.",
+    invalidError: "Please select one of the 9 official MOTM title options.",
+    duplicateError: "You already nominated this MOTM title.",
+    adminBannerLabel:
+      "Predefined list active: nominators pick directly from the 9 official MOTM titles.",
+    adminQuickPickLabel: "Quick-pick exact MOTM title:",
+    adminManualPlaceholder: "Select MOTM title *",
+  },
+  giveaway_game: {
+    key: "giveaway_game",
+    options: GIVEAWAY_GAME_OPTIONS,
+    lookupMap: GIVEAWAY_GAME_BY_NORMALIZED,
+    selectLabel: "Choose from 17 official Giveaway Games",
+    filterPlaceholder: "Filter giveaway games...",
+    defaultSubtitle: "Giveaway Game",
+    emptyError: "Select a giveaway game from the list first.",
+    invalidError:
+      "Please select one of the 17 official Giveaway Game options.",
+    duplicateError: "You already nominated this giveaway game.",
+    adminBannerLabel:
+      "Predefined list active: nominators pick directly from the 17 official Giveaway Games.",
+    adminQuickPickLabel: "Quick-pick exact Giveaway Game:",
+    adminManualPlaceholder: "Select Giveaway Game *",
+  },
+  event_of_the_year: {
+    key: "event_of_the_year",
+    options: EVENT_OF_THE_YEAR_OPTIONS,
+    lookupMap: EVENT_OPTION_BY_NORMALIZED,
+    selectLabel: "Choose from 11 official MYWAV events",
+    filterPlaceholder: "Filter MYWAV events...",
+    defaultSubtitle: "MYWAV Event",
+    emptyError: "Select an event from the list first.",
+    invalidError:
+      "Please select one of the 11 official Event of the Year options.",
+    duplicateError: "You already nominated this event.",
+    adminBannerLabel:
+      "Predefined list active: nominators pick directly from the 11 official MYWAV Events.",
+    adminQuickPickLabel: "Quick-pick exact Event title:",
+    adminManualPlaceholder: "Select Event title *",
+  },
+};
+
+export function getPredefinedCategoryConfig(category: {
+  slug?: string | null;
+  name?: string | null;
+}): PredefinedCategoryConfig | null {
+  if (isMotmTitleCategory(category)) return PREDEFINED_CONFIGS.motm_title;
+  if (isGiveawayGameCategory(category)) return PREDEFINED_CONFIGS.giveaway_game;
+  if (isEventOfTheYearCategory(category)) {
+    return PREDEFINED_CONFIGS.event_of_the_year;
+  }
+  return null;
+}
+
+export function resolvePredefinedCategoryOption(
+  category: { slug?: string | null; name?: string | null },
+  raw: string
+): string | null {
+  const config = getPredefinedCategoryConfig(category);
+  if (!config) return null;
+  const normalized = normalizeCustomValue(raw);
+  if (!normalized) return null;
+  return config.lookupMap.get(normalized) ?? null;
+}
+
+export function normalizeCategoryDisplay<
+  T extends { slug: string; name: string; description: string },
+>(category: T): T {
+  if (!isEventOfTheYearCategory(category)) return category;
+
+  let nextName = category.name;
+  if (/\bweekly\s+event\b/i.test(nextName)) {
+    nextName = nextName.replace(/\bweekly\s+event\b/i, "Event");
+  }
+
+  let nextDescription = category.description;
+  if (
+    nextDescription.trim().toLowerCase() === "favourite recurring community event"
+  ) {
+    nextDescription = "Favourite MYWAV community event of 2026";
+  }
+
+  if (nextName === category.name && nextDescription === category.description) {
+    return category;
+  }
+
+  return {
+    ...category,
+    name: nextName,
+    description: nextDescription,
+  };
+}
+
+export function normalizeCategoriesDisplay<
+  T extends { slug: string; name: string; description: string },
+>(categories: T[]): T[] {
+  return categories.map((cat) => normalizeCategoryDisplay(cat));
+}
+
 /**
  * Computes Dice coefficient similarity between two normalized strings (0..1)
  * for clustering duplicate custom nominations in the Admin Merge Workbench.

@@ -16,13 +16,12 @@ import {
   X,
 } from "lucide-react";
 import {
-  MOTM_TITLE_OPTIONS,
   TIER_META,
   getMaxNominationsForCategory,
-  isMotmTitleCategory,
+  getPredefinedCategoryConfig,
   normalizeCustomValue,
   normalizeDuoPair,
-  resolveMotmTitleOption,
+  resolvePredefinedCategoryOption,
 } from "@/lib/constants";
 import { DURATIONS, MAC_EASE } from "@/lib/motion";
 import { AuthGateCard } from "@/components/AuthGateCard";
@@ -266,25 +265,23 @@ export function NominationPortalClient({
         return;
       }
     } else {
-      const isMotm = isMotmTitleCategory(cat);
+      const predefined = getPredefinedCategoryConfig(cat);
       const trimmed = draft.customValue.trim();
       if (!trimmed) {
         setFeedback({
           catId: cat.id,
           type: "err",
-          msg: isMotm
-            ? "Select an MOTM title from the list first."
-            : "Enter a nomination title first.",
+          msg: predefined ? predefined.emptyError : "Enter a nomination title first.",
         });
         return;
       }
-      if (isMotm) {
-        const canonical = resolveMotmTitleOption(trimmed);
+      if (predefined) {
+        const canonical = resolvePredefinedCategoryOption(cat, trimmed);
         if (!canonical) {
           setFeedback({
             catId: cat.id,
             type: "err",
-            msg: "Please select one of the 9 official MOTM title options.",
+            msg: predefined.invalidError,
           });
           return;
         }
@@ -297,8 +294,8 @@ export function NominationPortalClient({
         setFeedback({
           catId: cat.id,
           type: "err",
-          msg: isMotm
-            ? "You already nominated this MOTM title."
+          msg: predefined
+            ? predefined.duplicateError
             : "Duplicate entry (case-insensitive) in this category.",
         });
         return;
@@ -654,7 +651,7 @@ export function NominationPortalClient({
             const isAdding = busyCat === cat.id;
             const catFeedback = feedback?.catId === cat.id ? feedback : null;
 
-            const isMotm = isMotmTitleCategory(cat);
+            const predefined = getPredefinedCategoryConfig(cat);
             const excludedMemberIds = exclusionsByCat[cat.id]?.members;
             const existingPairKeys = exclusionsByCat[cat.id]?.pairs;
             const existingCustomNorms = exclusionsByCat[cat.id]?.customs;
@@ -688,7 +685,7 @@ export function NominationPortalClient({
                           {tierMeta.shortName}
                         </span>
                         <span className="rounded border border-white/[0.08] bg-[#171720] px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
-                          {isMotm ? "SELECT LIST" : cat.category_type}
+                          {predefined ? "SELECT LIST" : cat.category_type}
                         </span>
                       </div>
                       <h2 className="mt-2 font-display text-base sm:text-lg font-bold text-white">
@@ -909,17 +906,17 @@ export function NominationPortalClient({
                       )}
 
                       {cat.category_type === "CUSTOM" &&
-                        (isMotm ? (
+                        (predefined ? (
                           <PredefinedOptionSelect
-                            options={MOTM_TITLE_OPTIONS}
+                            options={predefined.options}
                             value={draft.customValue}
                             existingNormalizedValues={existingCustomNorms}
                             onChange={(val) =>
                               updateDraft(cat.id, { customValue: val })
                             }
                             disabled={isAdding}
-                            label="Choose from 9 official MOTM titles"
-                            filterPlaceholder="Filter MOTM titles or member names..."
+                            label={predefined.selectLabel}
+                            filterPlaceholder={predefined.filterPlaceholder}
                           />
                         ) : (
                           <CustomNominationInput

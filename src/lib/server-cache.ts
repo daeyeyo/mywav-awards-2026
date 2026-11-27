@@ -1,5 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { MAX_APPROVED_NOMINEES_PER_CATEGORY } from "@/lib/constants";
+import {
+  MAX_APPROVED_NOMINEES_PER_CATEGORY,
+  normalizeCategoriesDisplay,
+} from "@/lib/constants";
 import { upgradeDiscordAvatarUrl } from "@/lib/utils";
 import type {
   Category,
@@ -118,7 +121,7 @@ export async function getCachedCategories(
       .select("*")
       .order("sort_order", { ascending: true });
     if (error) throw error;
-    return (data as Category[] | null) ?? [];
+    return normalizeCategoriesDisplay((data as Category[] | null) ?? []);
   });
 }
 

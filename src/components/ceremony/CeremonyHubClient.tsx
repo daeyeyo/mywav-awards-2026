@@ -279,7 +279,7 @@ export function CeremonyHubClient({
                                     />
                                   )}
                                   <div className="min-w-0">
-                                    <div className="text-xs font-bold text-white truncate">
+                                    <div className="text-xs font-bold text-white break-words leading-snug">
                                       {nom.display_name}
                                     </div>
                                     {nom.subtitle && (

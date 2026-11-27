@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
-import { MAX_APPROVED_NOMINEES_PER_CATEGORY } from "@/lib/constants";
+import {
+  MAX_APPROVED_NOMINEES_PER_CATEGORY,
+  normalizeCategoriesDisplay,
+} from "@/lib/constants";
 import { CACHE_KEYS, invalidateCacheKey } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import type { Category, OfficialNominee } from "@/types/database";
@@ -262,7 +265,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: nomErr.message }, { status: 500 });
     }
 
-    const catList = (categories as Category[] | null) ?? [];
+    const catList = normalizeCategoriesDisplay(
+      (categories as Category[] | null) ?? []
+    );
     const nomList = (allNominees as OfficialNominee[] | null) ?? [];
 
     const invalidApproved = nomList.filter(
