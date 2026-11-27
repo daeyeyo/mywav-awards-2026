@@ -26,7 +26,7 @@ export function CountdownClock({
 
   if (!targetIso) {
     return (
-      <span className="font-mono text-xs tabular-nums text-zinc-400">
+      <span className="inline-flex items-center whitespace-nowrap shrink-0 font-mono text-[11px] font-medium tabular-nums tracking-[-0.01em] text-zinc-400">
         {label ? `${label}: ` : ""}TBD (MYT)
       </span>
     );
@@ -34,8 +34,8 @@ export function CountdownClock({
 
   if (nowMs === null) {
     return (
-      <span className="font-mono text-xs tabular-nums text-gold-300/80">
-        {label ? `${label}: ` : ""}--:--:--
+      <span className="inline-flex items-center whitespace-nowrap shrink-0 font-mono text-[11px] font-semibold tabular-nums tracking-[-0.01em] text-gold-300/80">
+        {label ? `${label}: ` : ""}--d --h --m --s
       </span>
     );
   }
@@ -44,7 +44,7 @@ export function CountdownClock({
 
   if (parts.expired) {
     return (
-      <span className="font-mono text-xs tabular-nums text-amber-300">
+      <span className="inline-flex items-center whitespace-nowrap shrink-0 font-mono text-[11px] font-semibold tabular-nums tracking-[-0.01em] text-amber-300">
         {label ? `${label}: ` : ""}
         {expiredLabel}
       </span>
@@ -55,11 +55,13 @@ export function CountdownClock({
 
   if (compact) {
     return (
-      <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold tabular-nums tracking-tight text-gold-300">
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 font-mono text-[11px] font-semibold tabular-nums tracking-[-0.01em] text-gold-300">
         {label && (
-          <span className="text-zinc-400 font-sans font-medium">{label}</span>
+          <span className="text-zinc-400 font-sans font-medium whitespace-nowrap">
+            {label}
+          </span>
         )}
-        <span>
+        <span className="whitespace-nowrap">
           {parts.days > 0 ? `${parts.days}d ` : ""}
           {pad(parts.hours)}h {pad(parts.minutes)}m {pad(parts.seconds)}s
         </span>
@@ -85,7 +87,7 @@ export function CountdownClock({
             key={item.unit}
             className="flex flex-col items-center rounded-lg border border-white/[0.09] bg-[#171720] px-2.5 py-2 min-w-[52px]"
           >
-            <span className="text-base sm:text-lg font-bold text-gold-300 leading-none">
+            <span className="text-base sm:text-lg font-bold text-gold-300 leading-none tabular-nums">
               {item.val}
             </span>
             <span className="mt-1.5 text-[9px] font-medium tracking-widest text-zinc-500">

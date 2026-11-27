@@ -2,18 +2,15 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --font-jakarta: "Plus Jakarta Sans";
-  --font-dm-sans: "DM Sans";
-  --font-mono: "JetBrains Mono";
-}
-
 @layer base {
   html {
     color-scheme: dark;
     background-color: #0b0b0f;
     color: #f4f4f5;
     scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
   body {
@@ -25,6 +22,9 @@
 }
 
 @layer utilities {
+  .font-display {
+    letter-spacing: -0.02em;
+  }
   .panel-card,
   .glass-card {
     background-color: #121218;

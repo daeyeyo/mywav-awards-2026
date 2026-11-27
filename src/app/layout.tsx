@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Geist_Mono, Onest, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { StarlightBackground } from "@/components/StarlightBackground";
 import { Header } from "@/components/Header";
@@ -10,6 +11,27 @@ import {
 } from "@/lib/supabase/server";
 import { getEffectivePhase } from "@/lib/time";
 import type { SiteSettings } from "@/types/database";
+
+const onest = Onest({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
+  variable: "--font-display",
+  display: "swap",
+});
+
+const geistMono = Geist_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-mono",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "MYWAV Awards 2026 | Malaysian WAV Community Music Awards",
@@ -70,19 +92,10 @@ export default async function RootLayout({
   const effectivePhase = getEffectivePhase(settings);
 
   return (
-    <html lang="en">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link
-          rel="preconnect"
-          href="https://fonts.gstatic.com"
-          crossOrigin="anonymous"
-        />
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
-        />
-      </head>
+    <html
+      lang="en"
+      className={`${onest.variable} ${plusJakartaSans.variable} ${geistMono.variable}`}
+    >
       <body className="font-sans antialiased bg-obsidian text-zinc-100 selection:bg-gold-500/25 selection:text-gold-200">
         <StarlightBackground />
         <div className="relative z-10 flex min-h-screen flex-col">

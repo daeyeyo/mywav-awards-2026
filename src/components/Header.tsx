@@ -120,14 +120,14 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
       )}
 
       {/* Main 56px Top Bar */}
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-4">
-        {/* Left: Brand + Split Phase Status Group + Desktop Nav */}
-        <div className="flex items-center gap-5 min-w-0">
+      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4">
+        {/* Left: Brand + Single-Line Status/Countdown Pill + Desktop Nav */}
+        <div className="flex items-center gap-3 lg:gap-4 min-w-0">
           <Link
             href="/"
-            className="flex items-center gap-2.5 group shrink-0 focus-ring rounded-lg"
+            className="flex items-center gap-2.5 group shrink-0 whitespace-nowrap focus-ring rounded-lg"
           >
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-gold-400/35 bg-[#171720] group-hover:border-gold-300/60 transition">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-gold-400/35 bg-[#171720] group-hover:border-gold-300/60 transition shrink-0">
               <img
                 src="/logos/mywav-icon.png"
                 alt="MYWAV Crest"
@@ -135,39 +135,41 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
               />
             </div>
             <div className="flex flex-col leading-none">
-              <span className="font-display text-sm font-extrabold tracking-tight awards-shimmer-text">
+              <span className="font-display text-sm font-extrabold tracking-tight awards-shimmer-text whitespace-nowrap">
                 MYWAV 2026
               </span>
-              <span className="hidden sm:block text-[9px] font-medium uppercase tracking-[0.18em] text-zinc-500 mt-0.5">
+              <span className="hidden sm:block text-[9px] font-medium uppercase tracking-[0.16em] text-zinc-500 mt-0.5 whitespace-nowrap">
                 Malaysian WAV
               </span>
             </div>
           </Link>
 
-          {/* Split Status Pill (Phase + Compact MYT Countdown) */}
-          <div className="hidden xl:flex items-center overflow-hidden rounded-lg border border-white/[0.09] bg-[#14141C] text-[11px]">
+          {/* Sleek Apple/Xiaomi-inspired Single-Line Split Status & Countdown Pill */}
+          <div className="hidden xl:inline-flex items-center shrink-0 whitespace-nowrap overflow-hidden rounded-full border border-white/[0.09] bg-[#14141C]/90 text-[11px] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
             <span
               className={cn(
-                "inline-flex items-center gap-1.5 px-2.5 py-1 font-semibold",
+                "inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 px-3 py-1 font-semibold",
                 phaseMeta.accentClass,
                 "border-0 rounded-none"
               )}
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />
+              <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse shrink-0" />
               {phaseMeta.shortLabel}
             </span>
-            <div className="flex items-center gap-1.5 border-l border-white/[0.09] px-2.5 py-1 text-zinc-400">
+            <div className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border-l border-white/[0.09] px-3 py-1 text-zinc-400">
               <CountdownClock
                 targetIso={settings?.phase_end_at ?? null}
                 compact
                 expiredLabel="Pending"
               />
-              <span className="font-mono text-[10px] text-zinc-500">MYT</span>
+              <span className="font-mono text-[10px] font-medium tabular-nums text-zinc-500 whitespace-nowrap shrink-0">
+                MYT
+              </span>
             </div>
           </div>
 
           {/* Desktop Navigation with Crisp Bottom Active Indicator */}
-          <nav className="hidden md:flex items-center gap-1 h-14">
+          <nav className="hidden md:flex items-center gap-0.5 lg:gap-1 h-14 shrink-0">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = pathname === item.href;
@@ -176,7 +178,7 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    "relative flex h-14 items-center gap-1.5 px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:text-white",
+                    "relative flex h-14 items-center gap-1.5 px-2 lg:px-2.5 text-[13px] font-medium tracking-[-0.01em] whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:text-white",
                     active
                       ? "text-white"
                       : "text-zinc-400 hover:text-zinc-100"
@@ -184,11 +186,11 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
                 >
                   <Icon
                     className={cn(
-                      "h-3.5 w-3.5",
+                      "h-3.5 w-3.5 shrink-0",
                       active ? "text-gold-300" : "text-zinc-500"
                     )}
                   />
-                  <span>{item.label}</span>
+                  <span className="whitespace-nowrap">{item.label}</span>
                   {active && (
                     <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-gold-400" />
                   )}
@@ -199,22 +201,22 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
         </div>
 
         {/* Right: Auth & Mobile Drawer Toggle */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
           {isAuthenticated ? (
-            <div className="flex items-center gap-2">
-              <div className="hidden sm:flex items-center gap-2 rounded-lg border border-white/[0.09] bg-[#14141C] pl-1.5 pr-2.5 py-1">
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="hidden lg:flex items-center gap-2 rounded-full border border-white/[0.09] bg-[#14141C] pl-1.5 pr-2.5 py-1 shrink-0">
                 <MemberAvatar
                   src={rawAvatar}
                   discordId={session?.discordId ?? null}
                   alt={displayName}
                   size={256}
-                  className="h-6 w-6 rounded-md border border-gold-400/35"
+                  className="h-6 w-6 rounded-full border border-gold-400/35 shrink-0"
                 />
                 <div className="flex items-center gap-1.5 leading-none">
-                  <span className="text-xs font-semibold text-zinc-100 max-w-[110px] truncate">
+                  <span className="text-xs font-semibold text-zinc-100 max-w-[92px] truncate">
                     {displayName}
                   </span>
-                  <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
+                  <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-zinc-400 whitespace-nowrap">
                     {isAdmin
                       ? "Admin"
                       : isVerifiedMember
@@ -228,9 +230,9 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
                 onClick={handleLogout}
                 disabled={authBusy}
                 title="Sign out"
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#14141C] px-2.5 text-xs font-medium text-zinc-300 hover:bg-[#1A1A24] hover:text-white transition focus-ring"
+                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border border-white/[0.09] bg-[#14141C] px-3 text-xs font-medium text-zinc-300 hover:bg-[#1A1A24] hover:text-white transition focus-ring"
               >
-                <LogOut className="h-3.5 w-3.5" />
+                <LogOut className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden sm:inline">Sign Out</span>
               </button>
             </div>
@@ -239,9 +241,9 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
               type="button"
               onClick={handleDiscordLogin}
               disabled={authBusy}
-              className="btn-gold inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs"
+              className="btn-gold inline-flex h-8 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full px-3.5 text-xs"
             >
-              <LogIn className="h-3.5 w-3.5" />
+              <LogIn className="h-3.5 w-3.5 shrink-0" />
               <span>Sign in with Discord</span>
             </button>
           )}
@@ -249,7 +251,7 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
           <button
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
-            className="md:hidden inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.09] bg-[#14141C] text-zinc-300 hover:bg-[#1A1A24] hover:text-white transition focus-ring"
+            className="md:hidden inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.09] bg-[#14141C] text-zinc-300 hover:bg-[#1A1A24] hover:text-white transition focus-ring shrink-0"
             aria-label="Toggle Menu"
           >
             {mobileOpen ? (
@@ -265,21 +267,26 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
       {mobileOpen && (
         <div className="md:hidden border-t border-white/[0.08] bg-[#0B0B0F] px-4 py-3 space-y-3">
           {/* Phase & MYT Telemetry Row */}
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#121218] px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#121218] px-3 py-2 text-xs">
             <span
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+                "inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold",
                 phaseMeta.accentClass
               )}
             >
               <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />
               {phaseMeta.label}
             </span>
-            <CountdownClock
-              targetIso={settings?.phase_end_at ?? null}
-              compact
-              expiredLabel="Pending"
-            />
+            <div className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+              <CountdownClock
+                targetIso={settings?.phase_end_at ?? null}
+                compact
+                expiredLabel="Pending"
+              />
+              <span className="font-mono text-[10px] tabular-nums text-zinc-500">
+                MYT
+              </span>
+            </div>
           </div>
 
           {/* Mobile User Strip */}
