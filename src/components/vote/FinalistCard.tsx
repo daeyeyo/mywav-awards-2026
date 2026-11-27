@@ -123,7 +123,7 @@ export const FinalistCard = memo(function FinalistCard({
         )}
 
         <div className="space-y-0.5 w-full">
-          <h3 className="font-display text-sm sm:text-base font-bold text-white truncate">
+          <h3 className="font-display text-sm sm:text-base font-bold text-white break-words leading-snug">
             {nominee.display_name}
           </h3>
           {nominee.subtitle && (

@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
 import { getCachedCategories } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
-import { stringSimilarity } from "@/lib/constants";
+import {
+  isMotmTitleCategory,
+  normalizeCustomValue,
+  resolveMotmTitleOption,
+  stringSimilarity,
+} from "@/lib/constants";
 import { getMytDateString } from "@/lib/time";
 import type {
   EligibilityStatus,
@@ -136,7 +141,7 @@ export async function GET() {
       officialByCatKey.set(`${off.category_id}:${off.duo_pair_key}`, off);
     }
     if (off.nominee_type === "CUSTOM") {
-      const norm = off.display_name.trim().toLowerCase().replace(/\s+/g, " ");
+      const norm = normalizeCustomValue(off.display_name);
       set.add(norm);
       officialByCatKey.set(`${off.category_id}:${norm}`, off);
     }
@@ -246,6 +251,7 @@ export async function GET() {
             b.count - a.count || a.display_name.localeCompare(b.display_name)
         );
     } else {
+      const isMotm = isMotmTitleCategory(cat);
       const counts = new Map<
         string,
         { labels: Set<string>; voters: Set<string>; reasons: string[] }
@@ -254,12 +260,13 @@ export async function GET() {
         const norm = (n.custom_normalized ?? "").trim();
         const raw = (n.custom_value ?? "").trim();
         if (!norm || !raw) continue;
+        const displayLabel = isMotm ? (resolveMotmTitleOption(raw) ?? raw) : raw;
         const cur = counts.get(norm) ?? {
           labels: new Set<string>(),
           voters: new Set<string>(),
           reasons: [],
         };
-        cur.labels.add(raw);
+        cur.labels.add(displayLabel);
         cur.voters.add(n.nominator_discord_id);
         if (n.reason) cur.reasons.push(n.reason);
         counts.set(norm, cur);
@@ -280,6 +287,7 @@ export async function GET() {
             count: info.voters.size,
             reasons: info.reasons.slice(0, 5),
             cluster_id: 0,
+            already_promoted: promotedSet.has(norm),
             eligibility_status: eligibilityStatus,
             eligibility_note: eligibilityNote,
           };

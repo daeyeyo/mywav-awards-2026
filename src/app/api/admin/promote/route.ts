@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import {
+  isMotmTitleCategory,
+  normalizeCustomValue,
+  resolveMotmTitleOption,
+} from "@/lib/constants";
 import { CACHE_KEYS, invalidateCacheKey } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { upgradeDiscordAvatarUrl } from "@/lib/utils";
@@ -190,6 +195,111 @@ async function promoteForCategory(
     return { promoted, skippedIneligible, missingMigration };
   }
 
+  if (cat.category_type === "CUSTOM") {
+    const isMotm = isMotmTitleCategory(cat);
+    const counts = new Map<
+      string,
+      { voters: Set<string>; variants: Map<string, number> }
+    >();
+
+    for (const n of nominations) {
+      if (n.category_id !== cat.id) continue;
+      const raw = (n.custom_value ?? "").trim();
+      const norm = (n.custom_normalized ?? normalizeCustomValue(raw)).trim();
+      if (!norm || !raw) continue;
+      const displayLabel = isMotm ? (resolveMotmTitleOption(raw) ?? raw) : raw;
+      const cur = counts.get(norm) ?? {
+        voters: new Set<string>(),
+        variants: new Map<string, number>(),
+      };
+      cur.voters.add(n.nominator_discord_id);
+      cur.variants.set(displayLabel, (cur.variants.get(displayLabel) ?? 0) + 1);
+      counts.set(norm, cur);
+    }
+
+    const eligibleRanked = Array.from(counts.entries())
+      .map(([norm, info]) => {
+        let bestLabel = norm;
+        let bestCount = -1;
+        for (const [label, c] of info.variants.entries()) {
+          if (c > bestCount) {
+            bestCount = c;
+            bestLabel = label;
+          }
+        }
+        return [norm, { displayName: bestLabel, count: info.voters.size }] as const;
+      })
+      .sort(
+        (a, b) =>
+          b[1].count - a[1].count ||
+          a[1].displayName.localeCompare(b[1].displayName)
+      )
+      .filter(([norm]) => {
+        if (ineligibleKeys.has(`${cat.id}:${norm}`)) {
+          skippedIneligible++;
+          return false;
+        }
+        return true;
+      })
+      .slice(0, topN);
+
+    let promoted = 0;
+    for (let idx = 0; idx < eligibleRanked.length; idx++) {
+      const [norm, info] = eligibleRanked[idx];
+      const existing = existingByCatKey.get(`${cat.id}:${norm}`);
+      if (existing) {
+        const { error: updErr } = await admin
+          .from("official_nominees")
+          .update({
+            display_name: info.displayName,
+            nomination_count: info.count,
+            sort_order: idx + 1,
+          })
+          .eq("id", existing.id);
+        if (!updErr) promoted++;
+      } else {
+        const baseInsert = {
+          category_id: cat.id,
+          nominee_type: "CUSTOM",
+          display_name: info.displayName,
+          subtitle: isMotm ? "MOTM Title" : "Community Nominee",
+          nomination_count: info.count,
+          sort_order: idx + 1,
+        };
+        const { error: insErr } = await admin
+          .from("official_nominees")
+          .insert({
+            ...baseInsert,
+            is_approved: false,
+            eligibility_status: "ELIGIBLE",
+          });
+
+        if (!insErr) {
+          promoted++;
+        } else if (
+          insErr.code === "42703" ||
+          insErr.message.includes("eligibility_status") ||
+          insErr.message.includes("is_approved")
+        ) {
+          missingMigration = true;
+          const retryApproval = await admin
+            .from("official_nominees")
+            .insert({ ...baseInsert, is_approved: false });
+          if (!retryApproval.error) {
+            promoted++;
+          } else {
+            const retryBase = await admin
+              .from("official_nominees")
+              .insert(baseInsert);
+            if (!retryBase.error) promoted++;
+          }
+        }
+      }
+    }
+
+    return { promoted, skippedIneligible, missingMigration };
+  }
+
   return { promoted: 0, skippedIneligible: 0, missingMigration: false };
 }
 
@@ -236,7 +346,12 @@ export async function POST(request: NextRequest) {
     }
   }
   for (const off of (existingOfficial as OfficialNominee[] | null) ?? []) {
-    const key = off.target_discord_id ?? off.duo_pair_key;
+    const key =
+      off.target_discord_id ??
+      off.duo_pair_key ??
+      (off.nominee_type === "CUSTOM" && off.display_name
+        ? normalizeCustomValue(off.display_name)
+        : null);
     if (key) {
       existingByCatKey.set(`${off.category_id}:${key}`, off);
       if (off.eligibility_status === "INELIGIBLE") {

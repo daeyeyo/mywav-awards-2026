@@ -187,6 +187,49 @@ export function normalizeCustomValue(raw: string): string {
     .replace(/\s+/g, " ");
 }
 
+export const MOTM_TITLE_OPTIONS = [
+  "Choi Jiwoo's (Kage)",
+  "Tokoyami Kenzoku (Takoo)",
+  "MOTM (Dae)",
+  "Finally No.1 (Ticer)",
+  "ringalynngaling (Reena)",
+  "BOTOK (Qash)",
+  "Jiyeon's (Midang)",
+  "Nupyeonz (Sun)",
+  "BABY GW (Dann)",
+] as const;
+
+export type MotmTitleOption = (typeof MOTM_TITLE_OPTIONS)[number];
+
+const MOTM_TITLE_BY_NORMALIZED = new Map<string, MotmTitleOption>(
+  MOTM_TITLE_OPTIONS.map((title) => [normalizeCustomValue(title), title])
+);
+
+export function isMotmTitleCategory(category: {
+  slug?: string | null;
+  name?: string | null;
+}): boolean {
+  const slug = (category.slug ?? "").trim().toLowerCase();
+  if (
+    slug === "mywav-motm-title" ||
+    slug === "motm-title" ||
+    slug === "motm-title-of-the-year" ||
+    slug.includes("motm-title") ||
+    slug.includes("motm_title")
+  ) {
+    return true;
+  }
+
+  const name = (category.name ?? "").trim().toLowerCase();
+  return name.includes("motm title");
+}
+
+export function resolveMotmTitleOption(raw: string): MotmTitleOption | null {
+  const normalized = normalizeCustomValue(raw);
+  if (!normalized) return null;
+  return MOTM_TITLE_BY_NORMALIZED.get(normalized) ?? null;
+}
+
 /**
  * Computes Dice coefficient similarity between two normalized strings (0..1)
  * for clustering duplicate custom nominations in the Admin Merge Workbench.

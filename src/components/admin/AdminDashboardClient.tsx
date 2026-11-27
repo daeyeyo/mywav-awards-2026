@@ -28,7 +28,10 @@ import {
 } from "lucide-react";
 import {
   MAX_APPROVED_NOMINEES_PER_CATEGORY,
+  MOTM_TITLE_OPTIONS,
   PHASE_META,
+  isMotmTitleCategory,
+  normalizeCustomValue,
 } from "@/lib/constants";
 import { DURATIONS, MAC_EASE } from "@/lib/motion";
 import {
@@ -73,6 +76,7 @@ interface CustomTallyItem {
   count: number;
   reasons: string[];
   cluster_id: number;
+  already_promoted?: boolean;
   eligibility_status: EligibilityStatus;
   eligibility_note: string | null;
 }
@@ -324,7 +328,7 @@ export function AdminDashboardClient({
       }
       if (off.nominee_type === "CUSTOM") {
         map.set(
-          `${off.category_id}:custom:${off.display_name.toLowerCase()}`,
+          `${off.category_id}:custom:${normalizeCustomValue(off.display_name)}`,
           off
         );
       }
@@ -971,6 +975,20 @@ export function AdminDashboardClient({
   }, [categories, officialNomineesByCat, polishFilter]);
 
   const currentCustomItems = customTallies[selectedCustomCatId] ?? [];
+  const selectedCustomCat = useMemo(
+    () => categories.find((c) => c.id === selectedCustomCatId) ?? null,
+    [categories, selectedCustomCatId]
+  );
+  const isSelectedCustomMotm = selectedCustomCat
+    ? isMotmTitleCategory(selectedCustomCat)
+    : false;
+  const selectedManualCat = useMemo(
+    () => categories.find((c) => c.id === manualCatId) ?? null,
+    [categories, manualCatId]
+  );
+  const isSelectedManualMotm = selectedManualCat
+    ? isMotmTitleCategory(selectedManualCat)
+    : false;
   const votingDeployed = settings.voting_deployed === true;
 
   return (
@@ -1699,21 +1717,44 @@ export function AdminDashboardClient({
                 <h2 className="font-display text-base font-bold text-white">
                   Raw Submissions (Eligibility &amp; Similarity Grouping)
                 </h2>
-                <select
-                  value={selectedCustomCatId}
-                  onChange={(e) => {
-                    setSelectedCustomCatId(Number(e.target.value));
-                    setSelectedRawKeys([]);
-                  }}
-                  className="input-apple h-9 bg-[#121218] px-3 text-xs font-semibold"
-                >
-                  {customCats.map((c) => (
-                    <option key={c.id} value={c.id} className="bg-[#121218]">
-                      #{c.sort_order} · {c.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={selectedCustomCatId}
+                    onChange={(e) => {
+                      setSelectedCustomCatId(Number(e.target.value));
+                      setSelectedRawKeys([]);
+                    }}
+                    className="input-apple h-9 bg-[#121218] px-3 text-xs font-semibold"
+                  >
+                    {customCats.map((c) => (
+                      <option key={c.id} value={c.id} className="bg-[#121218]">
+                        #{c.sort_order} · {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={
+                      currentCustomItems.length === 0 || promotingKey !== null
+                    }
+                    onClick={() => handlePromoteCategory(selectedCustomCatId)}
+                    className="rounded-full border border-gold-400/40 bg-gold-500/15 px-3.5 py-1.5 text-xs font-semibold text-gold-300 hover:bg-gold-500/25 disabled:opacity-40 pressable shrink-0"
+                  >
+                    {promotingKey === `cat-${selectedCustomCatId}`
+                      ? "Promoting..."
+                      : "Promote Top 5 Eligible"}
+                  </button>
+                </div>
               </div>
+
+              {isSelectedCustomMotm && (
+                <div className="rounded-xl border border-gold-400/30 bg-gold-500/[0.08] px-3.5 py-2.5 text-xs text-gold-100">
+                  Predefined list active: nominators pick directly from the 9
+                  official MOTM titles. Review eligibility below and click{" "}
+                  <strong>Promote Top 5 Eligible</strong> (or merge any legacy
+                  entries on the right).
+                </div>
+              )}
 
               {currentCustomItems.length === 0 ? (
                 <p className="py-10 text-center text-xs text-zinc-500">
@@ -1727,6 +1768,10 @@ export function AdminDashboardClient({
                     );
                     const isIneligible =
                       item.eligibility_status === "INELIGIBLE";
+                    const promoted = officialByCatAndKey.get(
+                      `${selectedCustomCatId}:custom:${item.custom_normalized}`
+                    );
+                    const isApproved = promoted?.is_approved === true;
                     const noteKey = `${selectedCustomCatId}:${item.custom_normalized}`;
                     const noteVal = candidateNotes[noteKey] ?? "";
                     const noteDirty =
@@ -1789,6 +1834,28 @@ export function AdminDashboardClient({
                           </label>
 
                           <div className="flex items-center gap-2 shrink-0">
+                            {promoted && !isIneligible && (
+                              <span
+                                className={cn(
+                                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold",
+                                  isApproved
+                                    ? "bg-emerald-500/15 border-emerald-400/35 text-emerald-300"
+                                    : "bg-amber-500/15 border-amber-400/35 text-amber-300"
+                                )}
+                              >
+                                {isApproved ? (
+                                  <>
+                                    <Check className="h-2.5 w-2.5" />
+                                    Top 5
+                                  </>
+                                ) : (
+                                  <>
+                                    <Clock className="h-2.5 w-2.5" />
+                                    Queued
+                                  </>
+                                )}
+                              </span>
+                            )}
                             <button
                               type="button"
                               disabled={busy}
@@ -1885,6 +1952,30 @@ export function AdminDashboardClient({
                   placeholder='e.g. "Kotone Bot"'
                   className="input-apple h-10 w-full px-3.5 text-sm"
                 />
+                {isSelectedCustomMotm && (
+                  <div className="pt-1 space-y-1.5">
+                    <div className="text-[11px] text-zinc-400">
+                      Quick-pick exact MOTM title:
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {MOTM_TITLE_OPTIONS.map((title) => (
+                        <button
+                          key={title}
+                          type="button"
+                          onClick={() => setMergeTitle(title)}
+                          className={cn(
+                            "rounded-full border px-2.5 py-1 text-[11px] transition pressable",
+                            mergeTitle === title
+                              ? "border-gold-400 bg-gold-500/20 text-gold-200 font-semibold"
+                              : "border-white/[0.1] bg-[#14141C] text-zinc-300 hover:border-gold-400/40 hover:text-white"
+                          )}
+                        >
+                          {title}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -1941,7 +2032,18 @@ export function AdminDashboardClient({
               <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
                 <select
                   value={manualCatId}
-                  onChange={(e) => setManualCatId(Number(e.target.value))}
+                  onChange={(e) => {
+                    const nextCatId = Number(e.target.value);
+                    setManualCatId(nextCatId);
+                    const nextCat = categories.find((c) => c.id === nextCatId);
+                    if (nextCat && isMotmTitleCategory(nextCat)) {
+                      setManualTitle((prev) =>
+                        MOTM_TITLE_OPTIONS.some((opt) => opt === prev)
+                          ? prev
+                          : ""
+                      );
+                    }
+                  }}
                   className="input-apple h-9 bg-[#121218] px-3 text-xs"
                 >
                   {categories.map((c) => (
@@ -1950,13 +2052,34 @@ export function AdminDashboardClient({
                     </option>
                   ))}
                 </select>
-                <input
-                  type="text"
-                  value={manualTitle}
-                  onChange={(e) => setManualTitle(e.target.value)}
-                  placeholder="Display Name *"
-                  className="input-apple h-9 px-3 text-xs"
-                />
+                {isSelectedManualMotm ? (
+                  <select
+                    value={manualTitle}
+                    onChange={(e) => setManualTitle(e.target.value)}
+                    className="input-apple h-9 bg-[#121218] px-3 text-xs"
+                  >
+                    <option value="" className="bg-[#121218]">
+                      Select MOTM title *
+                    </option>
+                    {MOTM_TITLE_OPTIONS.map((title) => (
+                      <option
+                        key={title}
+                        value={title}
+                        className="bg-[#121218]"
+                      >
+                        {title}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={manualTitle}
+                    onChange={(e) => setManualTitle(e.target.value)}
+                    placeholder="Display Name *"
+                    className="input-apple h-9 px-3 text-xs"
+                  />
+                )}
                 <input
                   type="text"
                   value={manualSubtitle}

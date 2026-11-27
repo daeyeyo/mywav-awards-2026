@@ -16,10 +16,13 @@ import {
   X,
 } from "lucide-react";
 import {
+  MOTM_TITLE_OPTIONS,
   TIER_META,
   getMaxNominationsForCategory,
+  isMotmTitleCategory,
   normalizeCustomValue,
   normalizeDuoPair,
+  resolveMotmTitleOption,
 } from "@/lib/constants";
 import { DURATIONS, MAC_EASE } from "@/lib/motion";
 import { AuthGateCard } from "@/components/AuthGateCard";
@@ -29,6 +32,7 @@ import { SegmentedControl } from "@/components/motion/SegmentedControl";
 import { MemberSearchSelect } from "@/components/nominate/MemberSearchSelect";
 import { DuoSearchSelect } from "@/components/nominate/DuoSearchSelect";
 import { CustomNominationInput } from "@/components/nominate/CustomNominationInput";
+import { PredefinedOptionSelect } from "@/components/nominate/PredefinedOptionSelect";
 import { cn } from "@/lib/utils";
 import type {
   Category,
@@ -218,7 +222,7 @@ export function NominationPortalClient({
       return;
     }
 
-    // Client-side duplicate guard for instant feedback
+    let resolvedCustomValue = "";
     if (cat.category_type === "MEMBER") {
       if (!draft.targetMember) {
         setFeedback({
@@ -262,21 +266,40 @@ export function NominationPortalClient({
         return;
       }
     } else {
+      const isMotm = isMotmTitleCategory(cat);
       const trimmed = draft.customValue.trim();
       if (!trimmed) {
         setFeedback({
           catId: cat.id,
           type: "err",
-          msg: "Enter a nomination title first.",
+          msg: isMotm
+            ? "Select an MOTM title from the list first."
+            : "Enter a nomination title first.",
         });
         return;
       }
-      const norm = normalizeCustomValue(trimmed);
+      if (isMotm) {
+        const canonical = resolveMotmTitleOption(trimmed);
+        if (!canonical) {
+          setFeedback({
+            catId: cat.id,
+            type: "err",
+            msg: "Please select one of the 9 official MOTM title options.",
+          });
+          return;
+        }
+        resolvedCustomValue = canonical;
+      } else {
+        resolvedCustomValue = trimmed;
+      }
+      const norm = normalizeCustomValue(resolvedCustomValue);
       if (existingList.some((n) => n.custom_normalized === norm)) {
         setFeedback({
           catId: cat.id,
           type: "err",
-          msg: "Duplicate entry (case-insensitive) in this category.",
+          msg: isMotm
+            ? "You already nominated this MOTM title."
+            : "Duplicate entry (case-insensitive) in this category.",
         });
         return;
       }
@@ -296,7 +319,7 @@ export function NominationPortalClient({
         body.duo_member_1_id = draft.duo1?.discord_id ?? "";
         body.duo_member_2_id = draft.duo2?.discord_id ?? "";
       } else {
-        body.custom_value = draft.customValue;
+        body.custom_value = resolvedCustomValue;
       }
 
       const res = await fetch("/api/nominations", {
@@ -631,6 +654,7 @@ export function NominationPortalClient({
             const isAdding = busyCat === cat.id;
             const catFeedback = feedback?.catId === cat.id ? feedback : null;
 
+            const isMotm = isMotmTitleCategory(cat);
             const excludedMemberIds = exclusionsByCat[cat.id]?.members;
             const existingPairKeys = exclusionsByCat[cat.id]?.pairs;
             const existingCustomNorms = exclusionsByCat[cat.id]?.customs;
@@ -664,7 +688,7 @@ export function NominationPortalClient({
                           {tierMeta.shortName}
                         </span>
                         <span className="rounded border border-white/[0.08] bg-[#171720] px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
-                          {cat.category_type}
+                          {isMotm ? "SELECT LIST" : cat.category_type}
                         </span>
                       </div>
                       <h2 className="mt-2 font-display text-base sm:text-lg font-bold text-white">
@@ -781,7 +805,7 @@ export function NominationPortalClient({
 
                                 {cat.category_type === "CUSTOM" && (
                                   <div className="min-w-0">
-                                    <div className="text-xs font-bold text-white truncate">
+                                    <div className="text-xs font-bold text-white break-words leading-snug">
                                       {nom.custom_value}
                                     </div>
                                     <div className="text-[10px] text-zinc-400">
@@ -884,21 +908,34 @@ export function NominationPortalClient({
                         />
                       )}
 
-                      {cat.category_type === "CUSTOM" && (
-                        <CustomNominationInput
-                          categoryId={cat.id}
-                          categorySlug={cat.slug}
-                          value={draft.customValue}
-                          existingNormalizedValues={existingCustomNorms}
-                          suggestionsOverride={
-                            suggestionsByCat[cat.id] ?? EMPTY_SUGGESTIONS
-                          }
-                          onChange={(val) =>
-                            updateDraft(cat.id, { customValue: val })
-                          }
-                          disabled={isAdding}
-                        />
-                      )}
+                      {cat.category_type === "CUSTOM" &&
+                        (isMotm ? (
+                          <PredefinedOptionSelect
+                            options={MOTM_TITLE_OPTIONS}
+                            value={draft.customValue}
+                            existingNormalizedValues={existingCustomNorms}
+                            onChange={(val) =>
+                              updateDraft(cat.id, { customValue: val })
+                            }
+                            disabled={isAdding}
+                            label="Choose from 9 official MOTM titles"
+                            filterPlaceholder="Filter MOTM titles or member names..."
+                          />
+                        ) : (
+                          <CustomNominationInput
+                            categoryId={cat.id}
+                            categorySlug={cat.slug}
+                            value={draft.customValue}
+                            existingNormalizedValues={existingCustomNorms}
+                            suggestionsOverride={
+                              suggestionsByCat[cat.id] ?? EMPTY_SUGGESTIONS
+                            }
+                            onChange={(val) =>
+                              updateDraft(cat.id, { customValue: val })
+                            }
+                            disabled={isAdding}
+                          />
+                        ))}
 
                       <input
                         type="text"

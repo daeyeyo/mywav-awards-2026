@@ -14,8 +14,10 @@ import {
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
   getMaxNominationsForCategory,
+  isMotmTitleCategory,
   normalizeCustomValue,
   normalizeDuoPair,
+  resolveMotmTitleOption,
 } from "@/lib/constants";
 import { getEffectivePhase } from "@/lib/time";
 import type { Nomination } from "@/types/database";
@@ -258,7 +260,23 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    const normalizedCustom = normalizeCustomValue(rawCustom);
+
+    let finalCustom = rawCustom;
+    if (isMotmTitleCategory(category)) {
+      const matched = resolveMotmTitleOption(rawCustom);
+      if (!matched) {
+        return NextResponse.json(
+          {
+            error:
+              "Please select one of the 9 official MOTM title options for this category.",
+          },
+          { status: 400 }
+        );
+      }
+      finalCustom = matched;
+    }
+
+    const normalizedCustom = normalizeCustomValue(finalCustom);
     if (existing.some((n) => n.custom_normalized === normalizedCustom)) {
       return NextResponse.json(
         {
@@ -268,7 +286,7 @@ export async function POST(request: NextRequest) {
         { status: 409 }
       );
     }
-    payload.custom_value = rawCustom;
+    payload.custom_value = finalCustom;
     payload.custom_normalized = normalizedCustom;
   }
 

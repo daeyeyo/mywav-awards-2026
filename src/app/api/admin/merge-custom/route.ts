@@ -110,13 +110,15 @@ export async function POST(request: NextRequest) {
   let migrationWarning: string | null = null;
 
   if (promoteToOfficial) {
-    const { data: existing } = await admin
+    const { data: catCustomNominees } = await admin
       .from("official_nominees")
       .select("*")
       .eq("category_id", categoryId)
-      .eq("nominee_type", "CUSTOM")
-      .ilike("display_name", officialTitle)
-      .maybeSingle();
+      .eq("nominee_type", "CUSTOM");
+
+    const existing = (catCustomNominees ?? []).find(
+      (n) => normalizeCustomValue(String(n.display_name ?? "")) === newNormalized
+    );
 
     if (existing) {
       const { data: patched, error: patchErr } = await admin
