@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import confetti from "canvas-confetti";
 import { AnimatePresence, motion } from "framer-motion";
@@ -20,8 +20,11 @@ import {
   Vote,
 } from "lucide-react";
 import { TIER_META } from "@/lib/constants";
+import { DURATIONS, MAC_EASE, prefersReducedMotion } from "@/lib/motion";
 import { AuthGateCard } from "@/components/AuthGateCard";
 import { CountdownClock } from "@/components/CountdownClock";
+import { PageReveal } from "@/components/motion/PageReveal";
+import { SegmentedControl } from "@/components/motion/SegmentedControl";
 import { FinalistCard } from "@/components/vote/FinalistCard";
 import { VoteReceiptModal } from "@/components/vote/VoteReceiptModal";
 import { cn } from "@/lib/utils";
@@ -65,9 +68,20 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
   const [stampOverlay, setStampOverlay] = useState(false);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const stampTimerRef = useRef<number | null>(null);
 
-  const loadBallotData = async () => {
-    setLoading(true);
+  useEffect(() => {
+    return () => {
+      if (stampTimerRef.current !== null) {
+        window.clearTimeout(stampTimerRef.current);
+      }
+    };
+  }, []);
+
+  const loadBallotData = async (options?: { silent?: boolean }) => {
+    if (!options?.silent) {
+      setLoading(true);
+    }
     try {
       const res = await fetch("/api/vote/ballot");
       if (!res.ok) return;
@@ -93,7 +107,9 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
         setPicks({});
       }
     } finally {
-      setLoading(false);
+      if (!options?.silent) {
+        setLoading(false);
+      }
     }
   };
 
@@ -221,19 +237,25 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
       if (json.ticket) setTodayTicket(json.ticket);
       setStampOverlay(true);
 
-      confetti({
-        particleCount: 110,
-        spread: 80,
-        origin: { y: 0.7 },
-        colors: ["#D4AF37", "#F5DF96", "#E4E4E7", "#FFFFFF"],
-      });
+      if (!prefersReducedMotion()) {
+        confetti({
+          particleCount: 95,
+          spread: 76,
+          origin: { y: 0.7 },
+          colors: ["#D4AF37", "#F5DF96", "#E4E4E7", "#FFFFFF"],
+        });
+      }
 
-      window.setTimeout(() => {
+      if (stampTimerRef.current !== null) {
+        window.clearTimeout(stampTimerRef.current);
+      }
+      stampTimerRef.current = window.setTimeout(() => {
         setStampOverlay(false);
         setReceiptOpen(true);
-      }, 1350);
+        stampTimerRef.current = null;
+      }, 750);
 
-      await loadBallotData();
+      void loadBallotData({ silent: true });
     } finally {
       setSubmitting(false);
     }
@@ -241,9 +263,27 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-28 text-zinc-400 gap-2 text-sm">
-        <Loader2 className="h-5 w-5 animate-spin text-gold-300" />
-        <span>Loading MYWAV voting ballot...</span>
+      <div className="mx-auto max-w-[1380px] px-4 py-8 sm:py-10 space-y-6">
+        <div className="glass-card-gold rounded-3xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-3 flex-1">
+            <div className="h-6 w-52 rounded-full bg-white/[0.07] skeleton-pulse" />
+            <div className="h-9 w-72 max-w-full rounded-xl bg-white/[0.09] skeleton-pulse" />
+            <div className="h-10 w-full max-w-xl rounded-xl bg-white/[0.05] skeleton-pulse" />
+          </div>
+          <div className="h-24 w-full sm:w-56 rounded-2xl bg-white/[0.05] skeleton-pulse shrink-0" />
+        </div>
+        <div className="h-20 rounded-2xl border border-white/[0.08] bg-white/[0.04] skeleton-pulse" />
+        <div className="panel-card rounded-3xl p-5 sm:p-6 space-y-4">
+          <div className="h-10 w-64 rounded-xl bg-white/[0.06] skeleton-pulse" />
+          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="h-52 rounded-2xl border border-white/[0.07] bg-white/[0.03] skeleton-pulse"
+              />
+            ))}
+          </div>
+        </div>
       </div>
     );
   }
@@ -314,7 +354,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
             {session.isAdmin && !isCeremony && (
               <Link
                 href="/admin"
-                className="inline-flex items-center gap-2 rounded-full border border-gold-400/40 bg-gold-500/15 px-6 py-2.5 text-xs sm:text-sm font-semibold text-gold-200 hover:bg-gold-500/25 transition-all active:scale-[0.98]"
+                className="inline-flex items-center gap-2 rounded-full border border-gold-400/40 bg-gold-500/15 px-6 py-2.5 text-xs sm:text-sm font-semibold text-gold-200 hover:bg-gold-500/25 pressable"
               >
                 <ShieldCheck className="h-4 w-4" />
                 Review &amp; Deploy in Admin
@@ -350,20 +390,31 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
   }, 0);
 
   return (
-    <div className="mx-auto max-w-[1380px] px-4 py-8 sm:py-10 pb-40 lg:pb-32 space-y-6">
+    <PageReveal className="mx-auto max-w-[1380px] px-4 py-8 sm:py-10 pb-40 lg:pb-32 space-y-6">
       {/* Gold Stamp Confirmation Overlay */}
       <AnimatePresence>
         {stampOverlay && (
           <motion.div
+            key="stamp-overlay"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xl"
+            transition={{ duration: DURATIONS.fast, ease: MAC_EASE }}
+            onClick={() => {
+              if (stampTimerRef.current !== null) {
+                window.clearTimeout(stampTimerRef.current);
+                stampTimerRef.current = null;
+              }
+              setStampOverlay(false);
+              setReceiptOpen(true);
+            }}
+            className="fixed inset-0 z-50 flex cursor-pointer items-center justify-center bg-black/75 backdrop-blur-xl"
           >
             <motion.div
-              initial={{ scale: 2.2, rotate: -18, opacity: 0 }}
-              animate={{ scale: 1, rotate: -6, opacity: 1 }}
-              transition={{ type: "spring", stiffness: 260, damping: 18 }}
+              initial={{ scale: 1.35, rotate: -10, opacity: 0 }}
+              animate={{ scale: 1, rotate: -4, opacity: 1 }}
+              exit={{ scale: 0.96, opacity: 0 }}
+              transition={{ duration: DURATIONS.sheet, ease: MAC_EASE }}
               className="rounded-3xl border-4 border-gold-300 bg-[#0B0B10]/95 px-10 py-8 text-center shadow-[0_0_80px_rgba(212,175,55,0.65)]"
             >
               <Stamp className="mx-auto h-14 w-14 text-gold-300" />
@@ -522,36 +573,36 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
         </div>
       )}
 
-      {errorMsg && (
-        <div className="flex items-center gap-2.5 rounded-2xl border border-rose-400/40 bg-rose-500/10 px-4 py-3 text-xs sm:text-sm text-rose-200">
-          <AlertCircle className="h-4 w-4 shrink-0 text-rose-300" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
+      <AnimatePresence>
+        {errorMsg && (
+          <motion.div
+            key="vote-error-banner"
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: DURATIONS.micro, ease: MAC_EASE }}
+            className="flex items-center gap-2.5 rounded-2xl border border-rose-400/40 bg-rose-500/10 px-4 py-3 text-xs sm:text-sm text-rose-200"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-300" />
+            <span>{errorMsg}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {/* Apple / HyperOS Segmented Tier & Ballot Progress Toolbar */}
+      {/* macOS Segmented Tier & Ballot Progress Toolbar */}
       <div className="segmented-track flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl p-2">
         <div className="flex flex-wrap items-center gap-1">
-          {[
-            { key: "ALL" as const, label: `All (${categories.length})` },
-            { key: "TIER_1" as const, label: "Special" },
-            { key: "TIER_2" as const, label: "Bonsang" },
-            { key: "TIER_3" as const, label: "Daesang" },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setTierFilter(tab.key)}
-              className={cn(
-                "h-8 rounded-full px-3.5 text-xs font-medium transition-all duration-200 active:scale-[0.98] focus-ring",
-                tierFilter === tab.key
-                  ? "border border-gold-400/45 bg-gold-500/20 text-gold-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
-                  : "border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
+          <SegmentedControl
+            layoutId="vote-tier-pill"
+            value={tierFilter}
+            onChange={(val) => setTierFilter(val)}
+            options={[
+              { value: "ALL", label: `All (${categories.length})` },
+              { value: "TIER_1", label: "Special" },
+              { value: "TIER_2", label: "Bonsang" },
+              { value: "TIER_3", label: "Daesang" },
+            ]}
+          />
 
           {!alreadyVotedToday && (
             <>
@@ -560,7 +611,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                 type="button"
                 onClick={() => setUnvotedOnly((prev) => !prev)}
                 className={cn(
-                  "h-8 rounded-full px-3.5 text-xs font-medium transition-all duration-200 active:scale-[0.98] focus-ring",
+                  "h-8 rounded-full px-3.5 text-xs font-medium pressable focus-ring",
                   unvotedOnly
                     ? "border border-white/[0.14] bg-white/[0.12] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
                     : "border border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
@@ -699,9 +750,17 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
       )}
 
       {/* Sticky Floating Frosted Bottom Ballot Dock (clears mobile bottom tab bar cleanly) */}
-      {!alreadyVotedToday && (
-        <div className="fixed bottom-20 lg:bottom-5 left-1/2 z-40 w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2">
-          <div className="rounded-2xl lg:rounded-full border border-gold-400/35 bg-[#12121A]/88 backdrop-blur-2xl backdrop-saturate-150 px-4 sm:px-5 py-3 flex items-center justify-between gap-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_20px_50px_rgba(0,0,0,0.75)]">
+      <AnimatePresence>
+        {!alreadyVotedToday && (
+          <motion.div
+            key="floating-ballot-dock"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 10 }}
+            transition={{ duration: DURATIONS.view, ease: MAC_EASE }}
+            className="fixed bottom-20 lg:bottom-5 left-1/2 z-40 w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2"
+          >
+            <div className="rounded-2xl lg:rounded-full border border-gold-400/35 bg-[#12121A]/88 backdrop-blur-2xl backdrop-saturate-150 px-4 sm:px-5 py-3 flex items-center justify-between gap-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_20px_50px_rgba(0,0,0,0.75)]">
             {!hasClaimedTicket ? (
               <>
                 <div className="flex items-center gap-3 min-w-0">
@@ -763,8 +822,9 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
               </>
             )}
           </div>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {todayBallot && (
         <VoteReceiptModal
@@ -778,6 +838,6 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
           pickedNomineeByCategory={pickedNomineeByCategory}
         />
       )}
-    </div>
+    </PageReveal>
   );
 }

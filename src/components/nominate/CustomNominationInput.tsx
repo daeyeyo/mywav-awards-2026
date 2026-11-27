@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
   Bot,
@@ -15,6 +16,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { normalizeCustomValue } from "@/lib/constants";
+import { POPOVER_MOTION } from "@/lib/motion";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { cn } from "@/lib/utils";
 import type {
@@ -72,7 +74,7 @@ export function CustomNominationInput({
 
   const discordCategory = mapSlugToDiscordCategory(categorySlug);
 
-  // Close dropdown on outside click
+  // Close dropdown on outside click or Escape
   useEffect(() => {
     const onClickOutside = (e: MouseEvent) => {
       if (
@@ -82,8 +84,15 @@ export function CustomNominationInput({
         setDropdownOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDropdownOpen(false);
+    };
     document.addEventListener("mousedown", onClickOutside);
-    return () => document.removeEventListener("mousedown", onClickOutside);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onClickOutside);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   // Fetch community suggestions + optional live Discord options
@@ -209,124 +218,132 @@ export function CustomNominationInput({
         )}
 
         {/* Live Discord Guild Options Dropdown */}
-        {dropdownOpen && !disabled && showDiscordCombobox && (
-          <div className="absolute left-0 right-0 z-30 mt-1.5 max-h-64 overflow-y-auto rounded-2xl border border-white/[0.12] bg-[#16161E]/95 backdrop-blur-xl p-1.5 shadow-2xl">
-            <div className="flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-              <span>
-                {discordCategory === "bot"
-                  ? "MYWAV Server Bots"
-                  : discordCategory === "vc"
-                    ? "Public Voice & Stage Channels"
-                    : "Public Channels & Active Threads"}
-              </span>
-              {discordOptions.length > 0 && (
-                <span className="font-mono text-gold-300">
-                  {discordOptions.length} live
+        <AnimatePresence>
+          {dropdownOpen && !disabled && showDiscordCombobox && (
+            <motion.div
+              key="custom-discord-popover"
+              initial={POPOVER_MOTION.initial}
+              animate={POPOVER_MOTION.animate}
+              exit={POPOVER_MOTION.exit}
+              className="absolute left-0 right-0 z-30 mt-1.5 max-h-64 overflow-y-auto origin-top rounded-2xl border border-white/[0.12] bg-[#16161E]/95 backdrop-blur-xl p-1.5 shadow-2xl"
+            >
+              <div className="flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                <span>
+                  {discordCategory === "bot"
+                    ? "MYWAV Server Bots"
+                    : discordCategory === "vc"
+                      ? "Public Voice & Stage Channels"
+                      : "Public Channels & Active Threads"}
                 </span>
-              )}
-            </div>
-
-            {loadingDiscord && discordOptions.length === 0 ? (
-              <div className="flex items-center justify-center gap-2 px-3 py-4 text-xs text-slate-400">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-gold-300" />
-                <span>Fetching live MYWAV server options...</span>
+                {discordOptions.length > 0 && (
+                  <span className="font-mono text-gold-300">
+                    {discordOptions.length} live
+                  </span>
+                )}
               </div>
-            ) : filteredDiscordOptions.length === 0 ? (
-              <div className="px-3 py-3 text-xs text-slate-400">
-                No matching Discord{" "}
-                {discordCategory === "bot"
-                  ? "bots"
-                  : discordCategory === "vc"
-                    ? "voice channels"
-                    : "channels/threads"}{" "}
-                found — you can still submit your typed entry below.
-              </div>
-            ) : (
-              filteredDiscordOptions.map((opt) => {
-                const norm = normalizeCustomValue(opt.label);
-                const alreadyAdded = existingSet.has(norm);
-                const selected = currentNorm === norm;
 
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    disabled={alreadyAdded}
-                    onClick={() => {
-                      onChange(opt.label);
-                      setDropdownOpen(false);
-                    }}
-                    className={cn(
-                      "flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left transition",
-                      alreadyAdded
-                        ? "opacity-55 cursor-not-allowed"
-                        : selected
-                          ? "bg-gold-500/15 text-gold-200"
-                          : "hover:bg-white/[0.08]"
-                    )}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {opt.kind === "bot" ? (
-                        <MemberAvatar
-                          src={opt.avatar_url}
-                          discordId={opt.id}
-                          alt={opt.label}
-                          size={256}
-                          className="h-8 w-8 rounded-full border border-sky-400/40 shrink-0"
-                        />
-                      ) : (
-                        <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] shrink-0">
-                          <OptionKindIcon kind={opt.kind} />
-                        </div>
+              {loadingDiscord && discordOptions.length === 0 ? (
+                <div className="flex items-center justify-center gap-2 px-3 py-4 text-xs text-slate-400">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-gold-300" />
+                  <span>Fetching live MYWAV server options...</span>
+                </div>
+              ) : filteredDiscordOptions.length === 0 ? (
+                <div className="px-3 py-3 text-xs text-slate-400">
+                  No matching Discord{" "}
+                  {discordCategory === "bot"
+                    ? "bots"
+                    : discordCategory === "vc"
+                      ? "voice channels"
+                      : "channels/threads"}{" "}
+                  found — you can still submit your typed entry below.
+                </div>
+              ) : (
+                filteredDiscordOptions.map((opt) => {
+                  const norm = normalizeCustomValue(opt.label);
+                  const alreadyAdded = existingSet.has(norm);
+                  const selected = currentNorm === norm;
+
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={alreadyAdded}
+                      onClick={() => {
+                        onChange(opt.label);
+                        setDropdownOpen(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left pressable active:scale-[0.985]",
+                        alreadyAdded
+                          ? "opacity-55 cursor-not-allowed"
+                          : selected
+                            ? "bg-gold-500/15 text-gold-200"
+                            : "hover:bg-white/[0.08]"
                       )}
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-semibold text-white truncate">
-                            {opt.label}
-                          </span>
-                          {opt.kind === "bot" && (
-                            <span className="rounded bg-sky-500/20 border border-sky-400/30 px-1.5 py-0.2 text-[9px] font-bold uppercase text-sky-300">
-                              BOT
-                            </span>
-                          )}
-                        </div>
-                        {opt.subtitle && (
-                          <div className="text-xs text-slate-400 truncate">
-                            {opt.subtitle}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {opt.kind === "bot" ? (
+                          <MemberAvatar
+                            src={opt.avatar_url}
+                            discordId={opt.id}
+                            alt={opt.label}
+                            size={256}
+                            className="h-8 w-8 rounded-full border border-sky-400/40 shrink-0"
+                          />
+                        ) : (
+                          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] shrink-0">
+                            <OptionKindIcon kind={opt.kind} />
                           </div>
                         )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-semibold text-white truncate">
+                              {opt.label}
+                            </span>
+                            {opt.kind === "bot" && (
+                              <span className="rounded bg-sky-500/20 border border-sky-400/30 px-1.5 py-0.2 text-[9px] font-bold uppercase text-sky-300">
+                                BOT
+                              </span>
+                            )}
+                          </div>
+                          {opt.subtitle && (
+                            <div className="text-xs text-slate-400 truncate">
+                              {opt.subtitle}
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
 
-                    {alreadyAdded ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300 shrink-0">
-                        <Check className="h-3 w-3" />
-                        Added
-                      </span>
-                    ) : selected ? (
-                      <Check className="h-4 w-4 text-gold-300 shrink-0" />
-                    ) : null}
-                  </button>
-                );
-              })
-            )}
-
-            {value.trim().length > 0 &&
-              !hasExactDiscordMatch &&
-              !isDuplicateTyped && (
-                <button
-                  type="button"
-                  onClick={() => setDropdownOpen(false)}
-                  className="mt-1 flex w-full items-center gap-2 rounded-lg border border-dashed border-gold-400/35 bg-gold-500/10 px-3 py-2 text-left text-xs text-gold-200 hover:bg-gold-500/20 transition"
-                >
-                  <Plus className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">
-                    Use custom entry: <strong>&ldquo;{value.trim()}&rdquo;</strong>
-                  </span>
-                </button>
+                      {alreadyAdded ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300 shrink-0">
+                          <Check className="h-3 w-3" />
+                          Added
+                        </span>
+                      ) : selected ? (
+                        <Check className="h-4 w-4 text-gold-300 shrink-0" />
+                      ) : null}
+                    </button>
+                  );
+                })
               )}
-          </div>
-        )}
+
+              {value.trim().length > 0 &&
+                !hasExactDiscordMatch &&
+                !isDuplicateTyped && (
+                  <button
+                    type="button"
+                    onClick={() => setDropdownOpen(false)}
+                    className="mt-1 flex w-full items-center gap-2 rounded-lg border border-dashed border-gold-400/35 bg-gold-500/10 px-3 py-2 text-left text-xs text-gold-200 hover:bg-gold-500/20 pressable"
+                  >
+                    <Plus className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">
+                      Use custom entry: <strong>&ldquo;{value.trim()}&rdquo;</strong>
+                    </span>
+                  </button>
+                )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {isDuplicateTyped && (
@@ -356,7 +373,7 @@ export function CustomNominationInput({
                     setDropdownOpen(false);
                   }}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition",
+                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs pressable",
                     alreadyAdded
                       ? "border-emerald-400/35 bg-emerald-500/10 text-emerald-300/80 cursor-not-allowed"
                       : selected

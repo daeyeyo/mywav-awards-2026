@@ -33,7 +33,7 @@ export default function GlobalError({
           </button>
           <Link
             href="/"
-            className="rounded-xl border border-white/[0.12] bg-[#171720] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1E1E2A] transition focus-ring"
+            className="btn-glass rounded-xl px-4 py-2.5 text-xs font-semibold focus-ring"
           >
             Back to Overview
           </Link>

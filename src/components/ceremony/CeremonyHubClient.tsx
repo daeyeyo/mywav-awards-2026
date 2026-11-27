@@ -16,6 +16,8 @@ import {
 import { PHASE_META, TIER_META } from "@/lib/constants";
 import { CountdownClock } from "@/components/CountdownClock";
 import { MemberAvatar } from "@/components/MemberAvatar";
+import { PageReveal } from "@/components/motion/PageReveal";
+import { SegmentedControl } from "@/components/motion/SegmentedControl";
 import { cn } from "@/lib/utils";
 import type {
   Category,
@@ -70,7 +72,7 @@ export function CeremonyHubClient({
   }, [categories, tierFilter, searchQuery]);
 
   return (
-    <div className="mx-auto max-w-[1380px] px-4 py-8 sm:py-10 space-y-8">
+    <PageReveal className="mx-auto max-w-[1380px] px-4 py-8 sm:py-10 space-y-8">
       {/* Ceremony Hero */}
       <section className="glass-card-gold rounded-3xl p-6 sm:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-8">
         <div className="space-y-3.5">
@@ -130,30 +132,19 @@ export function CeremonyHubClient({
         </div>
       </section>
 
-      {/* Apple / HyperOS Segmented Tier & Search Toolbar */}
+      {/* macOS Segmented Tier & Search Toolbar */}
       <div className="segmented-track flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl p-2">
-        <div className="flex flex-wrap items-center gap-1">
-          {[
-            { key: "ALL" as const, label: `All Tiers (${categories.length})` },
-            { key: "TIER_1" as const, label: "Special Awards (8)" },
-            { key: "TIER_2" as const, label: "Bonsang Awards (9)" },
-            { key: "TIER_3" as const, label: "Daesang Awards (7)" },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setTierFilter(tab.key)}
-              className={cn(
-                "h-8 rounded-full px-3.5 text-xs font-medium transition-all duration-200 active:scale-[0.98] focus-ring",
-                tierFilter === tab.key
-                  ? "border border-gold-400/45 bg-gold-500/20 text-gold-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
-                  : "border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          layoutId="ceremony-tier-pill"
+          value={tierFilter}
+          onChange={(val) => setTierFilter(val)}
+          options={[
+            { value: "ALL", label: `All Tiers (${categories.length})` },
+            { value: "TIER_1", label: "Special Awards (8)" },
+            { value: "TIER_2", label: "Bonsang Awards (9)" },
+            { value: "TIER_3", label: "Daesang Awards (7)" },
+          ]}
+        />
 
         <div className="relative w-full sm:w-64">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
@@ -162,7 +153,7 @@ export function CeremonyHubClient({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search categories..."
-            className="h-8 w-full rounded-full border border-white/[0.09] bg-white/[0.04] pl-8 pr-7 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-gold-400/60 focus:bg-white/[0.06] focus:outline-none focus:ring-2 focus:ring-gold-400/20 transition-all"
+            className="h-8 w-full rounded-full border border-white/[0.09] bg-white/[0.04] pl-8 pr-7 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-gold-400/60 focus:bg-white/[0.06] focus:outline-none focus:ring-2 focus:ring-gold-400/20 transition-[border-color,background-color] duration-150"
           />
           {searchQuery && (
             <button
@@ -259,7 +250,7 @@ export function CeremonyHubClient({
                               return (
                                 <div
                                   key={nom.id}
-                                  className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.03] px-3 py-2.5 hover:border-white/[0.16] transition"
+                                  className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.03] px-3 py-2.5 transition-[border-color,background-color] duration-150 hover:border-white/[0.16] hover:bg-white/[0.05]"
                                 >
                                   {isDuo ? (
                                     <div className="flex items-center -space-x-2 shrink-0">
@@ -311,6 +302,6 @@ export function CeremonyHubClient({
           })}
         </div>
       )}
-    </div>
+    </PageReveal>
   );
 }

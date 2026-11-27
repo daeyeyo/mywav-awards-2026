@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { Check, Loader2, Search, Sparkles, X } from "lucide-react";
+import { POPOVER_MOTION } from "@/lib/motion";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { cn } from "@/lib/utils";
 import type { ServerMember } from "@/types/database";
@@ -34,7 +36,7 @@ export function MemberSearchSelect({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const requestIdRef = useRef(0);
 
-  // Close dropdown on outside click
+  // Close dropdown on outside click or Escape
   useEffect(() => {
     const onClickOutside = (e: MouseEvent) => {
       if (
@@ -44,8 +46,15 @@ export function MemberSearchSelect({
         setOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
     document.addEventListener("mousedown", onClickOutside);
-    return () => document.removeEventListener("mousedown", onClickOutside);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onClickOutside);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   // Serialize exclusions into a primitive key so parent re-renders never re-trigger fetches
@@ -69,6 +78,9 @@ export function MemberSearchSelect({
     const reqId = ++requestIdRef.current;
     const controller = new AbortController();
     setIsFetching(true);
+
+    const delayMs =
+      query.trim() === "" && rawResults.length === 0 ? 0 : 140;
 
     const timer = window.setTimeout(async () => {
       try {
@@ -99,7 +111,7 @@ export function MemberSearchSelect({
           setHasCompletedFetch(true);
         }
       }
-    }, 220);
+    }, delayMs);
 
     return () => {
       window.clearTimeout(timer);
@@ -140,7 +152,7 @@ export function MemberSearchSelect({
               onSelect(null);
               setQuery("");
             }}
-            className="rounded-full p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white transition focus-ring"
+            className="rounded-full p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white pressable focus-ring"
             title="Change member"
           >
             <X className="h-4 w-4" />
@@ -171,61 +183,69 @@ export function MemberSearchSelect({
         )}
       </div>
 
-      {open && !disabled && (
-        <div className="absolute left-0 right-0 z-30 mt-1.5 max-h-64 overflow-y-auto rounded-2xl border border-white/[0.12] bg-[#16161E]/95 backdrop-blur-xl p-1.5 shadow-2xl">
-          {visibleResults.length > 0 ? (
-            visibleResults.map((member) => (
-              <button
-                key={member.discord_id}
-                type="button"
-                onClick={() => {
-                  onSelect(member);
-                  setOpen(false);
-                  setQuery("");
-                }}
-                className={cn(
-                  "group flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left hover:bg-white/[0.07] transition"
-                )}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <MemberAvatar
-                    src={member.avatar_url}
-                    discordId={member.discord_id}
-                    alt={member.display_name}
-                    size={256}
-                    className="h-8 w-8 rounded-full border border-white/15 shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs sm:text-sm font-semibold text-white truncate">
-                        {member.display_name}
-                      </span>
-                      {highlight2026Rookie && member.joined_year === 2026 && (
-                        <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                          2026
+      <AnimatePresence>
+        {open && !disabled && (
+          <motion.div
+            key="member-search-popover"
+            initial={POPOVER_MOTION.initial}
+            animate={POPOVER_MOTION.animate}
+            exit={POPOVER_MOTION.exit}
+            className="absolute left-0 right-0 z-30 mt-1.5 max-h-64 overflow-y-auto origin-top rounded-2xl border border-white/[0.12] bg-[#16161E]/95 backdrop-blur-xl p-1.5 shadow-2xl"
+          >
+            {visibleResults.length > 0 ? (
+              visibleResults.map((member) => (
+                <button
+                  key={member.discord_id}
+                  type="button"
+                  onClick={() => {
+                    onSelect(member);
+                    setOpen(false);
+                    setQuery("");
+                  }}
+                  className={cn(
+                    "group flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left hover:bg-white/[0.07] pressable active:scale-[0.985]"
+                  )}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <MemberAvatar
+                      src={member.avatar_url}
+                      discordId={member.discord_id}
+                      alt={member.display_name}
+                      size={256}
+                      className="h-8 w-8 rounded-full border border-white/15 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                          {member.display_name}
                         </span>
-                      )}
+                        {highlight2026Rookie && member.joined_year === 2026 && (
+                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                            2026
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs text-zinc-400">
+                        @{member.username}
+                      </span>
                     </div>
-                    <span className="text-xs text-zinc-400">
-                      @{member.username}
-                    </span>
                   </div>
-                </div>
-                <Check className="h-4 w-4 text-gold-300 opacity-0 group-hover:opacity-100 transition" />
-              </button>
-            ))
-          ) : isFetching || !hasCompletedFetch ? (
-            <div className="flex items-center justify-center gap-2 px-3 py-4 text-xs text-zinc-400">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-gold-300" />
-              <span>Searching MYWAV members...</span>
-            </div>
-          ) : (
-            <div className="px-3 py-4 text-center text-xs text-zinc-400">
-              No matching Discord members found.
-            </div>
-          )}
-        </div>
-      )}
+                  <Check className="h-4 w-4 text-gold-300 opacity-0 group-hover:opacity-100 transition-opacity duration-150" />
+                </button>
+              ))
+            ) : isFetching || !hasCompletedFetch ? (
+              <div className="flex items-center justify-center gap-2 px-3 py-4 text-xs text-zinc-400">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-gold-300" />
+                <span>Searching MYWAV members...</span>
+              </div>
+            ) : (
+              <div className="px-3 py-4 text-center text-xs text-zinc-400">
+                No matching Discord members found.
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

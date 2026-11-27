@@ -4,6 +4,7 @@ import "./globals.css";
 import { StarlightBackground } from "@/components/StarlightBackground";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
+import { MotionProvider } from "@/components/motion/MotionProvider";
 import { getSessionContext } from "@/lib/auth";
 import {
   createServerSupabaseClient,
@@ -97,16 +98,18 @@ export default async function RootLayout({
       className={`${onest.variable} ${plusJakartaSans.variable} ${geistMono.variable}`}
     >
       <body className="font-sans antialiased bg-obsidian text-zinc-100 selection:bg-gold-500/25 selection:text-gold-200">
-        <StarlightBackground />
-        <div className="relative z-10 flex min-h-screen flex-col">
-          <Header
-            settings={settings}
-            effectivePhase={effectivePhase}
-            session={session}
-          />
-          <main className="flex-1">{children}</main>
-          <Footer />
-        </div>
+        <MotionProvider>
+          <StarlightBackground />
+          <div className="relative z-10 flex min-h-screen flex-col">
+            <Header
+              settings={settings}
+              effectivePhase={effectivePhase}
+              session={session}
+            />
+            <main className="flex-1">{children}</main>
+            <Footer />
+          </div>
+        </MotionProvider>
       </body>
     </html>
   );

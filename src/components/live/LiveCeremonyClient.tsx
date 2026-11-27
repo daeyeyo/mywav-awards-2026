@@ -26,7 +26,9 @@ import {
 } from "lucide-react";
 import { TIER_META } from "@/lib/constants";
 import { CeremonyAudioEngine } from "@/lib/drumrollAudio";
+import { DURATIONS, MAC_EASE, prefersReducedMotion } from "@/lib/motion";
 import { MemberAvatar } from "@/components/MemberAvatar";
+import { SegmentedControl } from "@/components/motion/SegmentedControl";
 import { cn } from "@/lib/utils";
 import type {
   Category,
@@ -93,6 +95,7 @@ export function LiveCeremonyClient() {
   }, []);
 
   const triggerWinnerBurst = useCallback(() => {
+    if (prefersReducedMotion()) return;
     const end = Date.now() + 1800;
     const frame = () => {
       confetti({
@@ -310,8 +313,8 @@ export function LiveCeremonyClient() {
       <div className="pointer-events-none fixed inset-0">
         <div
           className={cn(
-            "absolute inset-0 transition-opacity duration-700 bg-[radial-gradient(ellipse_at_top,rgba(212,175,55,0.16)_0%,transparent_60%)]",
-            stageStep === 2 ? "opacity-100 animate-pulse" : "opacity-75"
+            "absolute inset-0 transition-opacity duration-200 bg-[radial-gradient(ellipse_at_top,rgba(212,175,55,0.16)_0%,transparent_60%)]",
+            stageStep === 2 ? "opacity-100" : "opacity-75"
           )}
         />
         {stageStep === 3 && (
@@ -354,38 +357,30 @@ export function LiveCeremonyClient() {
 
           {/* Quick Tier Filter + HUD Actions */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="hidden lg:flex items-center gap-0.5 rounded-full border border-white/[0.08] bg-white/[0.04] p-1">
-              {(["ALL", "TIER_1", "TIER_2", "TIER_3"] as const).map((tf) => {
-                const label =
-                  tf === "ALL" ? "All (24)" : TIER_META[tf].shortName;
-                const active = tierFilter === tf;
-                return (
-                  <button
-                    key={tf}
-                    type="button"
-                    onClick={() => {
-                      setTierFilter(tf);
-                      if (tf !== "ALL") {
-                        const firstIdx = items.findIndex(
-                          (i) => i.category.tier === tf
-                        );
-                        if (firstIdx >= 0) {
-                          setCatIndex(firstIdx);
-                          setStageStep(0);
-                        }
-                      }
-                    }}
-                    className={cn(
-                      "rounded-full px-3 py-1 text-[11px] font-semibold transition-all active:scale-[0.98]",
-                      active
-                        ? "bg-gold-500/20 text-gold-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
-                        : "text-zinc-400 hover:text-white"
-                    )}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
+            <div className="hidden lg:flex items-center rounded-full border border-white/[0.08] bg-white/[0.04] p-1">
+              <SegmentedControl
+                layoutId="live-hud-tier"
+                size="sm"
+                value={tierFilter}
+                onChange={(tf) => {
+                  setTierFilter(tf);
+                  if (tf !== "ALL") {
+                    const firstIdx = items.findIndex(
+                      (i) => i.category.tier === tf
+                    );
+                    if (firstIdx >= 0) {
+                      setCatIndex(firstIdx);
+                      setStageStep(0);
+                    }
+                  }
+                }}
+                options={[
+                  { value: "ALL", label: "All (24)" },
+                  { value: "TIER_1", label: TIER_META.TIER_1.shortName },
+                  { value: "TIER_2", label: TIER_META.TIER_2.shortName },
+                  { value: "TIER_3", label: TIER_META.TIER_3.shortName },
+                ]}
+              />
             </div>
 
             <span className="hidden sm:inline font-mono text-xs tabular-nums text-zinc-400 mx-1">
@@ -396,7 +391,7 @@ export function LiveCeremonyClient() {
               type="button"
               onClick={() => setShowHostCue((prev) => !prev)}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs transition-all active:scale-[0.98]",
+                "inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs pressable",
                 showHostCue
                   ? "border-gold-400/40 bg-gold-500/15 text-gold-200"
                   : "border-white/[0.1] bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]"
@@ -486,14 +481,14 @@ export function LiveCeremonyClient() {
 
       {/* Main 16:9 Stage Canvas */}
       <main className="relative z-10 flex-1 flex items-center justify-center px-6 py-8">
-        <AnimatePresence mode="wait">
+        <AnimatePresence mode="popLayout" initial={false}>
           {stageStep === 0 && (
             <motion.div
               key={`intro-${current.category.id}`}
-              initial={{ opacity: 0, scale: 0.94, y: 20 }}
+              initial={{ opacity: 0, scale: 0.97, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 1.04 }}
-              transition={{ duration: 0.45 }}
+              exit={{ opacity: 0, scale: 1.01, y: -6 }}
+              transition={{ duration: DURATIONS.view, ease: MAC_EASE }}
               className="max-w-4xl text-center space-y-6"
             >
               <img
@@ -529,9 +524,10 @@ export function LiveCeremonyClient() {
           {stageStep === 1 && (
             <motion.div
               key={`nominees-${current.category.id}`}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: DURATIONS.fast, ease: MAC_EASE }}
               className="w-full max-w-6xl space-y-8 text-center"
             >
               <div className="space-y-1">
@@ -556,9 +552,13 @@ export function LiveCeremonyClient() {
                     return (
                       <motion.div
                         key={nom.id}
-                        initial={{ opacity: 0, y: 28, scale: 0.92 }}
+                        initial={{ opacity: 0, y: 12, scale: 0.97 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
-                        transition={{ delay: idx * 0.14, duration: 0.4 }}
+                        transition={{
+                          delay: idx * 0.045,
+                          duration: DURATIONS.view,
+                          ease: MAC_EASE,
+                        }}
                         className="glass-card-gold relative overflow-hidden rounded-3xl p-5 flex flex-col items-center text-center space-y-3"
                       >
                         <div className="pointer-events-none absolute inset-0 holo-sheen opacity-60" />
@@ -620,14 +620,15 @@ export function LiveCeremonyClient() {
           {stageStep === 2 && (
             <motion.div
               key={`drumroll-${current.category.id}`}
-              initial={{ opacity: 0, scale: 0.9 }}
+              initial={{ opacity: 0, scale: 0.96 }}
               animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 1.08 }}
+              exit={{ opacity: 0, scale: 1.02 }}
+              transition={{ duration: DURATIONS.fast, ease: MAC_EASE }}
               className="text-center space-y-6 max-w-3xl"
             >
               <motion.div
-                animate={{ scale: [1, 1.08, 1], rotate: [0, 2, -2, 0] }}
-                transition={{ repeat: Infinity, duration: 0.9 }}
+                animate={{ scale: [1, 1.05, 1], rotate: [0, 1.5, -1.5, 0] }}
+                transition={{ repeat: Infinity, duration: 1.1, ease: "easeInOut" }}
                 className="mx-auto flex h-28 w-28 items-center justify-center rounded-full border-2 border-gold-300/70 bg-gold-500/20 shadow-[0_0_80px_rgba(212,175,55,0.55)]"
               >
                 <img
@@ -637,7 +638,7 @@ export function LiveCeremonyClient() {
                 />
               </motion.div>
 
-              <div className="font-mono text-sm font-bold uppercase tracking-[0.35em] text-gold-300 animate-pulse">
+              <div className="font-mono text-sm font-bold uppercase tracking-[0.35em] text-gold-300">
                 And the MYWAV 2026 Winner Is...
               </div>
 
@@ -654,9 +655,10 @@ export function LiveCeremonyClient() {
           {stageStep === 3 && (
             <motion.div
               key={`winner-${current.category.id}`}
-              initial={{ opacity: 0, scale: 0.84 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ type: "spring", stiffness: 210, damping: 18 }}
+              initial={{ opacity: 0, scale: 0.94, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.98 }}
+              transition={{ duration: DURATIONS.sheet, ease: MAC_EASE }}
               className="w-full max-w-3xl text-center space-y-6"
             >
               <img
@@ -792,28 +794,19 @@ export function LiveCeremonyClient() {
               Previous
             </button>
 
-            <div className="hidden md:flex items-center gap-0.5 rounded-full border border-white/[0.08] bg-white/[0.04] p-1">
-              {[
-                { step: 0 as StageStep, label: "Intro" },
-                { step: 1 as StageStep, label: "Nominees" },
-                { step: 2 as StageStep, label: "Drumroll (D)", icon: Drum },
-                { step: 3 as StageStep, label: "Reveal (R)", icon: Trophy },
-              ].map((s) => (
-                <button
-                  key={s.step}
-                  type="button"
-                  onClick={() => setStageStep(s.step)}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold transition-all active:scale-[0.98]",
-                    stageStep === s.step
-                      ? "bg-gold-500/20 text-gold-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
-                      : "text-zinc-400 hover:text-white"
-                  )}
-                >
-                  {s.icon && <s.icon className="h-3 w-3" />}
-                  {s.label}
-                </button>
-              ))}
+            <div className="hidden md:flex items-center rounded-full border border-white/[0.08] bg-white/[0.04] p-1">
+              <SegmentedControl
+                layoutId="live-stage-step"
+                size="sm"
+                value={stageStep}
+                onChange={(step) => setStageStep(step)}
+                options={[
+                  { value: 0 as StageStep, label: "Intro" },
+                  { value: 1 as StageStep, label: "Nominees" },
+                  { value: 2 as StageStep, label: "Drumroll (D)", icon: Drum },
+                  { value: 3 as StageStep, label: "Reveal (R)", icon: Trophy },
+                ]}
+              />
             </div>
           </div>
 
@@ -859,105 +852,118 @@ export function LiveCeremonyClient() {
       )}
 
       {/* Category Jump & Tier Filter Drawer */}
-      {drawerOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-xl">
-          <div className="w-full max-w-md bg-[#101016]/95 backdrop-blur-2xl border-l border-white/[0.1] rounded-l-3xl p-5 overflow-y-auto space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
-              <div>
-                <h3 className="font-display text-base font-bold text-white">
-                  Jump to Award Category
-                </h3>
-                <p className="font-mono text-[11px] tabular-nums text-zinc-400">
-                  {revealedIds.length}/{items.length} revealed in this session
-                </p>
+      <AnimatePresence>
+        {drawerOpen && (
+          <motion.div
+            key="live-drawer-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: DURATIONS.fast, ease: MAC_EASE }}
+            onClick={() => setDrawerOpen(false)}
+            className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-xl"
+          >
+            <motion.div
+              key="live-drawer-sheet"
+              initial={{ x: "100%", opacity: 0.85 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: "100%", opacity: 0.85 }}
+              transition={{ duration: DURATIONS.sheet, ease: MAC_EASE }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-[#101016]/95 backdrop-blur-2xl border-l border-white/[0.1] rounded-l-3xl p-5 overflow-y-auto space-y-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+                <div>
+                  <h3 className="font-display text-base font-bold text-white">
+                    Jump to Award Category
+                  </h3>
+                  <p className="font-mono text-[11px] tabular-nums text-zinc-400">
+                    {revealedIds.length}/{items.length} revealed in this session
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  className="btn-glass rounded-full p-1.5"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
+
+              <SegmentedControl
+                layoutId="live-drawer-tier"
+                size="sm"
+                value={tierFilter}
+                onChange={(tf) => setTierFilter(tf)}
+                options={[
+                  { value: "ALL", label: "All" },
+                  { value: "TIER_1", label: TIER_META.TIER_1.shortName },
+                  { value: "TIER_2", label: TIER_META.TIER_2.shortName },
+                  { value: "TIER_3", label: TIER_META.TIER_3.shortName },
+                ]}
+              />
+
               <button
                 type="button"
-                onClick={() => setDrawerOpen(false)}
-                className="btn-glass rounded-full p-1.5"
+                onClick={copyAllRevealedRecap}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-full border border-gold-400/40 bg-gold-500/15 px-4 py-2.5 text-xs font-bold text-gold-200 hover:bg-gold-500/25 pressable"
               >
-                <X className="h-4 w-4" />
+                {copiedId === "all" ? (
+                  <>
+                    <ClipboardCheck className="h-4 w-4 text-emerald-300" />
+                    Copied Full Recap to Clipboard!
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-4 w-4" />
+                    Copy Channel Recap ({revealedIds.length > 0 ? "Revealed" : "All Winners"})
+                  </>
+                )}
               </button>
-            </div>
 
-            <div className="flex flex-wrap gap-1.5">
-              {(["ALL", "TIER_1", "TIER_2", "TIER_3"] as const).map((tf) => (
-                <button
-                  key={tf}
-                  type="button"
-                  onClick={() => setTierFilter(tf)}
-                  className={cn(
-                    "rounded-full border px-3 py-1 text-xs font-semibold transition-all active:scale-[0.98]",
-                    tierFilter === tf
-                      ? "border-gold-400/60 bg-gold-500/20 text-gold-200"
-                      : "border-white/[0.1] bg-white/[0.04] text-zinc-300"
-                  )}
-                >
-                  {tf === "ALL" ? "All" : TIER_META[tf].shortName}
-                </button>
-              ))}
-            </div>
+              <div className="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.08] bg-[#0B0B0F]">
+                {filteredItems.map((item) => {
+                  const actualIdx = items.findIndex(
+                    (i) => i.category.id === item.category.id
+                  );
+                  const isRevealed = revealedIds.includes(item.category.id);
 
-            <button
-              type="button"
-              onClick={copyAllRevealedRecap}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-full border border-gold-400/40 bg-gold-500/15 px-4 py-2.5 text-xs font-bold text-gold-200 hover:bg-gold-500/25 transition-all active:scale-[0.98]"
-            >
-              {copiedId === "all" ? (
-                <>
-                  <ClipboardCheck className="h-4 w-4 text-emerald-300" />
-                  Copied Full Recap to Clipboard!
-                </>
-              ) : (
-                <>
-                  <Copy className="h-4 w-4" />
-                  Copy Channel Recap ({revealedIds.length > 0 ? "Revealed" : "All Winners"})
-                </>
-              )}
-            </button>
-
-            <div className="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.08] bg-[#0B0B0F]">
-              {filteredItems.map((item) => {
-                const actualIdx = items.findIndex(
-                  (i) => i.category.id === item.category.id
-                );
-                const isRevealed = revealedIds.includes(item.category.id);
-
-                return (
-                  <button
-                    key={item.category.id}
-                    type="button"
-                    onClick={() => {
-                      setCatIndex(actualIdx);
-                      setStageStep(0);
-                      setDrawerOpen(false);
-                    }}
-                    className={cn(
-                      "flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs transition",
-                      actualIdx === catIndex
-                        ? "bg-gold-500/15 text-gold-200 font-semibold"
-                        : "text-zinc-300 hover:bg-white/[0.05]"
-                    )}
-                  >
-                    <span className="truncate flex items-center gap-2">
-                      {isRevealed && (
-                        <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                  return (
+                    <button
+                      key={item.category.id}
+                      type="button"
+                      onClick={() => {
+                        setCatIndex(actualIdx);
+                        setStageStep(0);
+                        setDrawerOpen(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs pressable active:scale-[0.99]",
+                        actualIdx === catIndex
+                          ? "bg-gold-500/15 text-gold-200 font-semibold"
+                          : "text-zinc-300 hover:bg-white/[0.05]"
                       )}
-                      <span className="truncate">
-                        #{String(item.category.sort_order).padStart(2, "0")}{" "}
-                        {item.category.name}
+                    >
+                      <span className="truncate flex items-center gap-2">
+                        {isRevealed && (
+                          <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                        )}
+                        <span className="truncate">
+                          #{String(item.category.sort_order).padStart(2, "0")}{" "}
+                          {item.category.name}
+                        </span>
                       </span>
-                    </span>
-                    <span className="font-mono text-[10px] tabular-nums text-zinc-400 shrink-0">
-                      {item.total_votes} votes
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+                      <span className="font-mono text-[10px] tabular-nums text-zinc-400 shrink-0">
+                        {item.total_votes} votes
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

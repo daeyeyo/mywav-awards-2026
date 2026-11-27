@@ -20,14 +20,12 @@ import {
   Vote,
   X,
 } from "lucide-react";
-import {
-  PHASE_META,
-  THREE_PHASE_ROADMAP,
-  TIER_META,
-  getSimplePhaseStep,
-} from "@/lib/constants";
+import { PHASE_META, THREE_PHASE_ROADMAP, TIER_META, getSimplePhaseStep } from "@/lib/constants";
+import { DURATIONS, MAC_EASE } from "@/lib/motion";
 import { formatMytDateTime } from "@/lib/time";
 import { CountdownClock } from "@/components/CountdownClock";
+import { PageReveal } from "@/components/motion/PageReveal";
+import { SegmentedControl } from "@/components/motion/SegmentedControl";
 import { cn } from "@/lib/utils";
 import type {
   Category,
@@ -143,22 +141,23 @@ export function HomeClient({
   const CtaIcon = primaryCta.icon;
 
   return (
-    <div className="mx-auto max-w-[1380px] px-4 py-8 sm:py-12 space-y-12">
+    <PageReveal className="mx-auto max-w-[1380px] px-4 py-8 sm:py-12 space-y-12">
       {/* Phase 3 Ceremony Live Banner */}
       {effectivePhase === "PHASE_5_CEREMONY" && (
         <motion.div
-          initial={{ opacity: 0, y: -10 }}
+          initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: DURATIONS.view, ease: MAC_EASE }}
           className="glass-card-gold relative overflow-hidden rounded-3xl p-5 sm:p-6"
         >
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-gold-400/40 bg-gold-500/15 animate-pulse-glow shrink-0">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-gold-400/40 bg-gold-500/15 shadow-[inset_0_1px_0_rgba(245,223,150,0.2)] shrink-0">
                 <Trophy className="h-5 w-5 text-gold-300" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="inline-block h-2 w-2 rounded-full bg-gold-300 animate-ping" />
+                  <span className="inline-block h-2 w-2 rounded-full bg-gold-300" />
                   <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-gold-300">
                     Phase 3 · The Ceremony
                   </span>
@@ -353,7 +352,7 @@ export function HomeClient({
                 key={item.step}
                 href={item.href}
                 className={cn(
-                  "group relative flex flex-col justify-between rounded-2xl border p-5 transition-all duration-200 ease-out hover:-translate-y-0.5 active:scale-[0.99] focus-ring",
+                  "group relative flex flex-col justify-between rounded-2xl border p-5 card-interactive focus-ring",
                   isCurrent
                     ? "glass-card-gold border-gold-400/45"
                     : isCompleted
@@ -383,7 +382,7 @@ export function HomeClient({
 
                     {isCurrent ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/40 bg-gold-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-gold-300">
-                        <span className="h-1.5 w-1.5 rounded-full bg-gold-300 animate-pulse" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-gold-300" />
                         Active
                       </span>
                     ) : isCompleted ? (
@@ -435,49 +434,36 @@ export function HomeClient({
           </span>
         </div>
 
-        {/* Apple / HyperOS Segmented Filter Bar */}
+        {/* macOS Segmented Filter Bar */}
         <div className="segmented-track flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 rounded-2xl p-2">
           <div className="flex flex-wrap items-center gap-1">
-            {(
-              [
-                { key: "ALL", label: "All Tiers" },
-                { key: "TIER_1", label: "Special (8)" },
-                { key: "TIER_2", label: "Bonsang (9)" },
-                { key: "TIER_3", label: "Daesang (7)" },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setTierFilter(tab.key)}
-                className={cn(
-                  "h-8 rounded-full px-3.5 text-xs font-medium transition-all duration-200 active:scale-[0.98] focus-ring",
-                  tierFilter === tab.key
-                    ? "bg-gold-500/20 text-gold-200 border border-gold-400/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
-                    : "border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
-                )}
-              >
-                {tab.label}
-              </button>
-            ))}
+            <SegmentedControl
+              layoutId="home-tier-pill"
+              value={tierFilter}
+              onChange={(val) => setTierFilter(val)}
+              options={[
+                { value: "ALL", label: "All Tiers" },
+                { value: "TIER_1", label: "Special (8)" },
+                { value: "TIER_2", label: "Bonsang (9)" },
+                { value: "TIER_3", label: "Daesang (7)" },
+              ]}
+            />
 
             <div className="hidden sm:block h-4 w-px bg-white/[0.1] mx-1.5" />
 
-            {(["ALL", "MEMBER", "DUO", "CUSTOM"] as const).map((type) => (
-              <button
-                key={type}
-                type="button"
-                onClick={() => setTypeFilter(type)}
-                className={cn(
-                  "h-8 rounded-full px-3 text-[11px] font-semibold tracking-wide transition-all duration-200 active:scale-[0.98] focus-ring",
-                  typeFilter === type
-                    ? "bg-white/[0.12] text-white border border-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
-                    : "border border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
-                )}
-              >
-                {type === "ALL" ? "All Types" : type}
-              </button>
-            ))}
+            <SegmentedControl
+              layoutId="home-type-pill"
+              variant="neutral"
+              size="sm"
+              value={typeFilter}
+              onChange={(val) => setTypeFilter(val)}
+              options={[
+                { value: "ALL", label: "All Types" },
+                { value: "MEMBER", label: "MEMBER" },
+                { value: "DUO", label: "DUO" },
+                { value: "CUSTOM", label: "CUSTOM" },
+              ]}
+            />
           </div>
 
           <div className="relative w-full lg:w-64">
@@ -487,7 +473,7 @@ export function HomeClient({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search 24 categories..."
-              className="h-8 w-full rounded-full border border-white/[0.09] bg-white/[0.04] pl-8 pr-7 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-gold-400/60 focus:bg-white/[0.06] focus:outline-none focus:ring-2 focus:ring-gold-400/20 transition-all"
+              className="h-8 w-full rounded-full border border-white/[0.09] bg-white/[0.04] pl-8 pr-7 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-gold-400/60 focus:bg-white/[0.06] focus:outline-none focus:ring-2 focus:ring-gold-400/20 transition-[border-color,background-color] duration-150"
             />
             {searchQuery && (
               <button
@@ -556,7 +542,7 @@ export function HomeClient({
                     {tierCats.map((cat) => (
                       <div
                         key={cat.id}
-                        className="group rounded-2xl border border-white/[0.07] bg-white/[0.025] p-4 transition-all duration-200 ease-out hover:border-gold-400/35 hover:bg-white/[0.045]"
+                        className="group rounded-2xl border border-white/[0.07] bg-white/[0.025] p-4 transition-[border-color,background-color] duration-150 ease-out hover:border-gold-400/35 hover:bg-white/[0.045]"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-[11px] font-bold tabular-nums text-zinc-500 group-hover:text-gold-300 transition">
@@ -590,6 +576,6 @@ export function HomeClient({
           </div>
         )}
       </section>
-    </div>
+    </PageReveal>
   );
 }

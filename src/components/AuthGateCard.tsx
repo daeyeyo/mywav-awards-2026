@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Lock, LogIn, ShieldAlert } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { PageReveal } from "@/components/motion/PageReveal";
 import type { SessionContextData } from "@/types/database";
 
 interface AuthGateCardProps {
@@ -37,7 +38,7 @@ export function AuthGateCard({
 
   if (!session.isAuthenticated) {
     return (
-      <div className="mx-auto max-w-xl glass-card-gold rounded-3xl p-8 sm:p-10 text-center">
+      <PageReveal className="mx-auto max-w-xl glass-card-gold rounded-3xl p-8 sm:p-10 text-center">
         <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-gold-400/35 bg-gold-500/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
           <Lock className="h-6 w-6 text-gold-300" />
         </div>
@@ -58,12 +59,12 @@ export function AuthGateCard({
           <LogIn className="h-4 w-4" />
           {loading ? "Connecting to Discord..." : "Sign in with Discord"}
         </button>
-      </div>
+      </PageReveal>
     );
   }
 
   return (
-    <div className="mx-auto max-w-xl panel-card rounded-3xl border-amber-400/30 p-8 sm:p-10 text-center">
+    <PageReveal className="mx-auto max-w-xl panel-card rounded-3xl border-amber-400/30 p-8 sm:p-10 text-center">
       <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-400/35 bg-amber-500/12">
         <ShieldAlert className="h-6 w-6 text-amber-300" />
       </div>
@@ -94,6 +95,6 @@ export function AuthGateCard({
         RLS policy from <code className="text-zinc-300">supabase/schema.sql</code>{" "}
         has been applied, then refresh.
       </p>
-    </div>
+    </PageReveal>
   );
 }

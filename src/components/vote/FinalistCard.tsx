@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import { Check, Crown, Sparkles } from "lucide-react";
+import { DURATIONS, MAC_EASE } from "@/lib/motion";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { cn } from "@/lib/utils";
 import type { OfficialNominee } from "@/types/database";
@@ -27,14 +28,13 @@ export function FinalistCard({
   const primaryId = nominee.target_discord_id ?? nominee.duo_member_1_id;
 
   return (
-    <motion.button
+    <button
       type="button"
       disabled={disabled}
-      whileHover={disabled ? undefined : { y: -2 }}
-      whileTap={disabled ? undefined : { scale: 0.985 }}
       onClick={onSelect}
       className={cn(
-        "group relative flex flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left transition-all duration-200 ease-out focus-ring",
+        "group relative flex flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left transition-[transform,opacity,background-color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-ring",
+        !disabled && "hover:-translate-y-0.5 active:scale-[0.97]",
         selected
           ? "border-gold-400/75 bg-gradient-to-b from-gold-500/[0.12] to-white/[0.03] ring-1 ring-gold-400/35 shadow-[inset_0_1px_0_rgba(245,223,150,0.22),0_10px_28px_rgba(212,175,55,0.16)]"
           : "border-white/[0.08] bg-white/[0.03] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:border-white/20 hover:bg-white/[0.055]",
@@ -51,12 +51,17 @@ export function FinalistCard({
           FINALIST #{String(index + 1).padStart(2, "0")}
         </span>
         {selected ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-gold-400 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-obsidian shadow-sm">
+          <motion.span
+            initial={{ scale: 0.88, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ duration: DURATIONS.micro, ease: MAC_EASE }}
+            className="inline-flex items-center gap-1 rounded-full bg-gold-400 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-obsidian shadow-sm"
+          >
             <Check className="h-3 w-3" />
             Picked
-          </span>
+          </motion.span>
         ) : (
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 group-hover:text-gold-300 transition">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 group-hover:text-gold-300 transition-colors duration-150">
             MYWAV 26
           </span>
         )}
@@ -72,7 +77,7 @@ export function FinalistCard({
               alt={nominee.display_name}
               size={512}
               className={cn(
-                "h-16 w-16 rounded-2xl border-2 transition",
+                "h-16 w-16 rounded-2xl border-2 transition-colors duration-150",
                 selected ? "border-gold-300" : "border-white/15"
               )}
             />
@@ -82,7 +87,7 @@ export function FinalistCard({
               alt={nominee.display_name}
               size={512}
               className={cn(
-                "h-16 w-16 rounded-2xl border-2 transition",
+                "h-16 w-16 rounded-2xl border-2 transition-colors duration-150",
                 selected ? "border-gold-300" : "border-white/15"
               )}
             />
@@ -95,16 +100,21 @@ export function FinalistCard({
               alt={nominee.display_name}
               size={512}
               className={cn(
-                "h-20 w-20 rounded-2xl border-2 transition",
+                "h-20 w-20 rounded-2xl border-2 transition-colors duration-150",
                 selected
                   ? "border-gold-300 shadow-[0_0_20px_rgba(212,175,55,0.35)]"
                   : "border-white/15"
               )}
             />
             {selected && (
-              <div className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-gold-400 text-obsidian shadow">
+              <motion.div
+                initial={{ scale: 0.75, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ duration: DURATIONS.micro, ease: MAC_EASE }}
+                className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-gold-400 text-obsidian shadow"
+              >
                 <Crown className="h-3.5 w-3.5" />
-              </div>
+              </motion.div>
             )}
           </div>
         )}
@@ -139,12 +149,14 @@ export function FinalistCard({
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-zinc-300 via-gold-300 to-gold-500 transition-all duration-500"
-              style={{ width: `${Math.min(100, nominee.vote_percentage)}%` }}
+              className="h-full w-full origin-left rounded-full bg-gradient-to-r from-zinc-300 via-gold-300 to-gold-500 transition-transform duration-200 ease-out"
+              style={{
+                transform: `scaleX(${Math.min(100, nominee.vote_percentage) / 100})`,
+              }}
             />
           </div>
         </div>
       )}
-    </motion.button>
+    </button>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
   Ban,
@@ -29,6 +30,7 @@ import {
   MAX_APPROVED_NOMINEES_PER_CATEGORY,
   PHASE_META,
 } from "@/lib/constants";
+import { DURATIONS, MAC_EASE } from "@/lib/motion";
 import {
   PHASE_SEQUENCE,
   formatMytDateTime,
@@ -36,6 +38,8 @@ import {
   toMytDatetimeLocalValue,
 } from "@/lib/time";
 import { MemberAvatar } from "@/components/MemberAvatar";
+import { PageReveal } from "@/components/motion/PageReveal";
+import { SegmentedControl } from "@/components/motion/SegmentedControl";
 import { cn } from "@/lib/utils";
 import type {
   Category,
@@ -104,6 +108,7 @@ export function AdminDashboardClient({
   const [activeTab, setActiveTab] = useState<AdminTab>("TALLY");
   const [polishFilter, setPolishFilter] = useState<PolishFilter>("ALL");
   const [loadingMod, setLoadingMod] = useState(true);
+  const [refreshingMod, setRefreshingMod] = useState(false);
   const [migrationNeeded, setMigrationNeeded] = useState(false);
   const [stats, setStats] = useState({
     total_members: 0,
@@ -173,8 +178,12 @@ export function AdminDashboardClient({
     text: string;
   } | null>(null);
 
-  const loadModeration = useCallback(async () => {
-    setLoadingMod(true);
+  const loadModeration = useCallback(async (options?: { silent?: boolean }) => {
+    if (options?.silent) {
+      setRefreshingMod(true);
+    } else {
+      setLoadingMod(true);
+    }
     try {
       const res = await fetch("/api/admin/moderation");
       if (!res.ok) return;
@@ -242,7 +251,11 @@ export function AdminDashboardClient({
         );
       }
     } finally {
-      setLoadingMod(false);
+      if (options?.silent) {
+        setRefreshingMod(false);
+      } else {
+        setLoadingMod(false);
+      }
     }
   }, []);
 
@@ -361,7 +374,7 @@ export function AdminDashboardClient({
           "ok",
           `Synced ${json.synced_count} Malaysian WAV Discord members into server_members.`
         );
-        await loadModeration();
+        await loadModeration({ silent: true });
       }
     } finally {
       setSyncingDiscord(false);
@@ -389,7 +402,7 @@ export function AdminDashboardClient({
           "ok",
           `Imported ${json.synced_count} members from JSON fallback!`
         );
-        await loadModeration();
+        await loadModeration({ silent: true });
       }
     } catch {
       notify("err", "Invalid JSON file format.");
@@ -433,6 +446,40 @@ export function AdminDashboardClient({
     nextStatus: EligibilityStatus
   ) => {
     const mapKey = `${categoryId}:${candidateKey}`;
+    const noteText = candidateNotes[mapKey] ?? "";
+    const prevMemberList = memberTallies[categoryId];
+    const prevCustomList = customTallies[categoryId];
+
+    // Optimistic update for instant feedback
+    if (prevMemberList) {
+      setMemberTallies((prev) => ({
+        ...prev,
+        [categoryId]: (prev[categoryId] ?? []).map((item) =>
+          item.key === candidateKey
+            ? {
+                ...item,
+                eligibility_status: nextStatus,
+                eligibility_note: noteText || null,
+              }
+            : item
+        ),
+      }));
+    }
+    if (prevCustomList) {
+      setCustomTallies((prev) => ({
+        ...prev,
+        [categoryId]: (prev[categoryId] ?? []).map((item) =>
+          item.custom_normalized === candidateKey
+            ? {
+                ...item,
+                eligibility_status: nextStatus,
+                eligibility_note: noteText || null,
+              }
+            : item
+        ),
+      }));
+    }
+
     setBusyEligibilityKey(mapKey);
     try {
       const res = await fetch("/api/admin/eligibility", {
@@ -443,11 +490,17 @@ export function AdminDashboardClient({
           category_id: categoryId,
           candidate_key: candidateKey,
           eligibility_status: nextStatus,
-          eligibility_note: candidateNotes[mapKey] ?? "",
+          eligibility_note: noteText,
         }),
       });
       const json = await res.json();
       if (!res.ok) {
+        if (prevMemberList) {
+          setMemberTallies((prev) => ({ ...prev, [categoryId]: prevMemberList }));
+        }
+        if (prevCustomList) {
+          setCustomTallies((prev) => ({ ...prev, [categoryId]: prevCustomList }));
+        }
         notify("err", json.error || "Failed to update candidate eligibility.");
       } else {
         notify(
@@ -456,8 +509,16 @@ export function AdminDashboardClient({
             ? "Candidate marked Ineligible (excluded from Top 5 promotion & voting)."
             : "Candidate marked Eligible."
         );
-        await loadModeration();
+        await loadModeration({ silent: true });
       }
+    } catch {
+      if (prevMemberList) {
+        setMemberTallies((prev) => ({ ...prev, [categoryId]: prevMemberList }));
+      }
+      if (prevCustomList) {
+        setCustomTallies((prev) => ({ ...prev, [categoryId]: prevCustomList }));
+      }
+      notify("err", "Failed to update candidate eligibility.");
     } finally {
       setBusyEligibilityKey(null);
     }
@@ -467,6 +528,23 @@ export function AdminDashboardClient({
     nomineeId: string,
     nextStatus: EligibilityStatus
   ) => {
+    const prevNominees = officialNominees;
+    const noteText = nomineeNotes[nomineeId] ?? "";
+
+    // Optimistic update
+    setOfficialNominees((prev) =>
+      prev.map((n) =>
+        n.id === nomineeId
+          ? {
+              ...n,
+              eligibility_status: nextStatus,
+              eligibility_note: noteText || null,
+              is_approved: nextStatus === "INELIGIBLE" ? false : n.is_approved,
+            }
+          : n
+      )
+    );
+
     setSavingNomineeId(nomineeId);
     try {
       const res = await fetch("/api/admin/eligibility", {
@@ -476,11 +554,12 @@ export function AdminDashboardClient({
           target: "nominee",
           nominee_id: nomineeId,
           eligibility_status: nextStatus,
-          eligibility_note: nomineeNotes[nomineeId] ?? "",
+          eligibility_note: noteText,
         }),
       });
       const json = await res.json();
       if (!res.ok) {
+        setOfficialNominees(prevNominees);
         notify("err", json.error || "Failed to update nominee eligibility.");
       } else {
         notify(
@@ -489,8 +568,11 @@ export function AdminDashboardClient({
             ? "Nominee marked Ineligible and removed from Top 5 approval."
             : "Nominee marked Eligible."
         );
-        await loadModeration();
+        await loadModeration({ silent: true });
       }
+    } catch {
+      setOfficialNominees(prevNominees);
+      notify("err", "Failed to update nominee eligibility.");
     } finally {
       setSavingNomineeId(null);
     }
@@ -512,7 +594,7 @@ export function AdminDashboardClient({
           "ok",
           `Promoted Top ${json.promoted_count} eligible candidates (skipped ${json.skipped_ineligible ?? 0} ineligible). Select & approve final Top 5 in Tab 3.`
         );
-        await loadModeration();
+        await loadModeration({ silent: true });
       }
     } finally {
       setPromotingKey(null);
@@ -535,7 +617,7 @@ export function AdminDashboardClient({
           "ok",
           `Promoted ${json.promoted_count} eligible finalists across ${json.categories_processed} Member & Duo categories (skipped ${json.skipped_ineligible ?? 0} ineligible).`
         );
-        await loadModeration();
+        await loadModeration({ silent: true });
       }
     } finally {
       setPromotingKey(null);
@@ -573,7 +655,7 @@ export function AdminDashboardClient({
         setMergeTitle("");
         setMergeIconUrl("");
         setMergeQuote("");
-        await loadModeration();
+        await loadModeration({ silent: true });
       }
     } finally {
       setMerging(false);
@@ -584,6 +666,15 @@ export function AdminDashboardClient({
     nomineeId: string,
     nextApproved: boolean
   ) => {
+    const prevNominees = officialNominees;
+
+    // Optimistic toggle
+    setOfficialNominees((prev) =>
+      prev.map((n) =>
+        n.id === nomineeId ? { ...n, is_approved: nextApproved } : n
+      )
+    );
+
     setSavingNomineeId(nomineeId);
     try {
       const res = await fetch("/api/admin/approve", {
@@ -597,6 +688,7 @@ export function AdminDashboardClient({
       });
       const json = await res.json();
       if (!res.ok) {
+        setOfficialNominees(prevNominees);
         notify("err", json.error || "Failed to update approval status.");
       } else {
         notify(
@@ -605,8 +697,11 @@ export function AdminDashboardClient({
             ? "Finalist approved into category Top 5!"
             : "Finalist removed from Top 5 approval."
         );
-        await loadModeration();
+        await loadModeration({ silent: true });
       }
+    } catch {
+      setOfficialNominees(prevNominees);
+      notify("err", "Failed to update approval status.");
     } finally {
       setSavingNomineeId(null);
     }
@@ -637,7 +732,7 @@ export function AdminDashboardClient({
             ? `Approved Top ${json.updated_count} eligible finalists in category!`
             : `Unapproved ${json.updated_count} finalists in category.`
         );
-        await loadModeration();
+        await loadModeration({ silent: true });
       }
     } finally {
       setApprovingCatId(null);
@@ -660,7 +755,7 @@ export function AdminDashboardClient({
           "ok",
           `Approved ${json.approved_count} eligible Top 5 finalists across ${json.categories_ready} categories.`
         );
-        await loadModeration();
+        await loadModeration({ silent: true });
       }
     } finally {
       setApprovingAllTop5(false);
@@ -697,7 +792,7 @@ export function AdminDashboardClient({
           "ok",
           `Voting is now DEPLOYED & LIVE with ${json.approved_count} admin-approved finalists (${json.categories_with_five}/${json.total_categories} categories with full Top 5)!`
         );
-        await loadModeration();
+        await loadModeration({ silent: true });
       }
     } finally {
       setOpeningVoting(false);
@@ -722,7 +817,7 @@ export function AdminDashboardClient({
           "ok",
           "Voting paused and returned to Nomination Review. /vote now shows Voting Coming Soon."
         );
-        await loadModeration();
+        await loadModeration({ silent: true });
       }
     } finally {
       setOpeningVoting(false);
@@ -744,7 +839,7 @@ export function AdminDashboardClient({
         notify("err", json.error || "Failed to update nominee.");
       } else {
         notify("ok", `Updated "${draft.display_name}".`);
-        await loadModeration();
+        await loadModeration({ silent: true });
       }
     } finally {
       setSavingNomineeId(null);
@@ -752,6 +847,10 @@ export function AdminDashboardClient({
   };
 
   const handleDeleteNominee = async (nomId: string) => {
+    const prevNominees = officialNominees;
+
+    // Optimistic removal
+    setOfficialNominees((prev) => prev.filter((n) => n.id !== nomId));
     setSavingNomineeId(nomId);
     try {
       const res = await fetch(`/api/admin/nominees/${nomId}`, {
@@ -759,8 +858,14 @@ export function AdminDashboardClient({
       });
       if (res.ok) {
         notify("ok", "Removed official nominee.");
-        await loadModeration();
+        await loadModeration({ silent: true });
+      } else {
+        setOfficialNominees(prevNominees);
+        notify("err", "Failed to remove official nominee.");
       }
+    } catch {
+      setOfficialNominees(prevNominees);
+      notify("err", "Failed to remove official nominee.");
     } finally {
       setSavingNomineeId(null);
     }
@@ -795,7 +900,7 @@ export function AdminDashboardClient({
         setManualSubtitle("");
         setManualAvatar("");
         setManualQuote("");
-        await loadModeration();
+        await loadModeration({ silent: true });
       }
     } finally {
       setAddingManual(false);
@@ -810,7 +915,7 @@ export function AdminDashboardClient({
   const votingDeployed = settings.voting_deployed === true;
 
   return (
-    <div className="mx-auto max-w-[1380px] px-4 py-8 sm:py-10 space-y-6">
+    <PageReveal className="mx-auto max-w-[1380px] px-4 py-8 sm:py-10 space-y-6">
       {/* Top Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
         <div>
@@ -825,17 +930,22 @@ export function AdminDashboardClient({
         <div className="flex items-center gap-2.5">
           <Link
             href="/live"
-            className="inline-flex items-center gap-2 rounded-full border border-gold-400/40 bg-gold-500/15 px-4 py-2 text-xs font-bold text-gold-300 hover:bg-gold-500/25 transition-all active:scale-[0.98] focus-ring"
+            className="inline-flex items-center gap-2 rounded-full border border-gold-400/40 bg-gold-500/15 px-4 py-2 text-xs font-bold text-gold-300 hover:bg-gold-500/25 pressable focus-ring"
           >
             <Radio className="h-4 w-4" />
             Open /live Presenter Stage
           </Link>
           <button
             type="button"
-            onClick={() => loadModeration()}
+            onClick={() => loadModeration({ silent: !loadingMod })}
             className="btn-glass inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold focus-ring"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw
+              className={cn(
+                "h-3.5 w-3.5",
+                refreshingMod && "animate-spin text-gold-300"
+              )}
+            />
             Refresh
           </button>
         </div>
@@ -855,25 +965,32 @@ export function AdminDashboardClient({
         </div>
       )}
 
-      {bannerMsg && (
-        <div
-          className={cn(
-            "rounded-2xl border px-4 py-3 text-xs sm:text-sm flex items-center justify-between gap-3",
-            bannerMsg.type === "ok"
-              ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-200"
-              : "border-rose-400/40 bg-rose-500/10 text-rose-200"
-          )}
-        >
-          <span>{bannerMsg.text}</span>
-          <button
-            type="button"
-            onClick={() => setBannerMsg(null)}
-            className="text-xs underline opacity-80 hover:opacity-100"
+      <AnimatePresence>
+        {bannerMsg && (
+          <motion.div
+            key="admin-banner-msg"
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: DURATIONS.micro, ease: MAC_EASE }}
+            className={cn(
+              "rounded-2xl border px-4 py-3 text-xs sm:text-sm flex items-center justify-between gap-3",
+              bannerMsg.type === "ok"
+                ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-200"
+                : "border-rose-400/40 bg-rose-500/10 text-rose-200"
+            )}
           >
-            Dismiss
-          </button>
-        </div>
-      )}
+            <span>{bannerMsg.text}</span>
+            <button
+              type="button"
+              onClick={() => setBannerMsg(null)}
+              className="text-xs underline opacity-80 hover:opacity-100 pressable"
+            >
+              Dismiss
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -989,7 +1106,7 @@ export function AdminDashboardClient({
               <>
                 <Link
                   href="/vote"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/40 bg-gold-500/15 px-4 py-2.5 text-xs font-semibold text-gold-200 hover:bg-gold-500/25 transition-all active:scale-[0.98]"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/40 bg-gold-500/15 px-4 py-2.5 text-xs font-semibold text-gold-200 hover:bg-gold-500/25 pressable"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
                   View /vote
@@ -998,7 +1115,7 @@ export function AdminDashboardClient({
                   type="button"
                   disabled={openingVoting}
                   onClick={handleUndeployVoting}
-                  className="inline-flex items-center gap-2 rounded-full border border-rose-400/40 bg-rose-500/15 px-4 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50 transition-all active:scale-[0.98]"
+                  className="inline-flex items-center gap-2 rounded-full border border-rose-400/40 bg-rose-500/15 px-4 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50 pressable"
                 >
                   {openingVoting ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -1027,8 +1144,16 @@ export function AdminDashboardClient({
         </div>
 
         {/* Inline confirmation when deploying with <5 approved finalists in some categories */}
-        {deployConfirm && (
-          <div className="rounded-2xl border border-amber-400/40 bg-amber-500/10 p-4 space-y-3">
+        <AnimatePresence>
+          {deployConfirm && (
+            <motion.div
+              key="deploy-confirm-panel"
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: DURATIONS.micro, ease: MAC_EASE }}
+              className="rounded-2xl border border-amber-400/40 bg-amber-500/10 p-4 space-y-3"
+            >
             <div className="flex items-start gap-2.5 text-xs text-amber-100">
               <AlertTriangle className="h-4 w-4 text-amber-300 shrink-0 mt-0.5" />
               <div className="space-y-1">
@@ -1067,8 +1192,9 @@ export function AdminDashboardClient({
                 Cancel &amp; Finish Top 5
               </button>
             </div>
-          </div>
-        )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Global Event Controls & Discord Member Sync */}
@@ -1243,50 +1369,51 @@ export function AdminDashboardClient({
 
       {/* Phase 1 -> Phase 2 Workbench Tabs */}
       <div className="space-y-5">
-        <div className="segmented-track flex flex-wrap items-center gap-1 rounded-2xl p-1.5">
-          {[
-            {
-              key: "TALLY" as const,
-              label: "Tab 1 · Member & Duo Eligibility Review",
-              icon: Users,
-            },
-            {
-              key: "MERGE" as const,
-              label: "Tab 2 · Custom Category Review & Merge",
-              icon: GitMerge,
-            },
-            {
-              key: "POLISH" as const,
-              label: `Tab 3 · Top 5 Selection & Finalist Polish (${approvalSummary.categoriesWithFive}/${categories.length || 24} Ready)`,
-              icon: Sparkles,
-            },
-          ].map((t) => {
-            const Icon = t.icon;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setActiveTab(t.key)}
-                className={cn(
-                  "inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs sm:text-sm font-medium transition-all duration-200 active:scale-[0.98] focus-ring",
-                  activeTab === t.key
-                    ? "border border-gold-400/45 bg-gold-500/20 text-gold-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
-                    : "border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
-                )}
-              >
-                <Icon className="h-4 w-4" />
-                {t.label}
-              </button>
-            );
-          })}
+        <div className="segmented-track rounded-2xl p-1.5">
+          <SegmentedControl
+            layoutId="admin-main-tabs"
+            value={activeTab}
+            onChange={(val) => setActiveTab(val)}
+            options={[
+              {
+                value: "TALLY",
+                label: "Tab 1 · Member & Duo Eligibility Review",
+                icon: Users,
+              },
+              {
+                value: "MERGE",
+                label: "Tab 2 · Custom Category Review & Merge",
+                icon: GitMerge,
+              },
+              {
+                value: "POLISH",
+                label: `Tab 3 · Top 5 Selection & Finalist Polish (${approvalSummary.categoriesWithFive}/${categories.length || 24} Ready)`,
+                icon: Sparkles,
+              },
+            ]}
+          />
         </div>
 
         {loadingMod ? (
-          <div className="flex items-center justify-center py-16 text-zinc-400 gap-2 text-sm">
-            <Loader2 className="h-5 w-5 animate-spin text-gold-300" />
-            <span>Loading moderation data...</span>
+          <div className="grid gap-4 md:grid-cols-2">
+            {[0, 1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="panel-card rounded-2xl p-5 h-56 skeleton-pulse space-y-3"
+              >
+                <div className="h-5 w-48 rounded-lg bg-white/[0.08]" />
+                <div className="h-32 rounded-xl bg-white/[0.04]" />
+              </div>
+            ))}
           </div>
-        ) : activeTab === "TALLY" ? (
+        ) : (
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: DURATIONS.fast, ease: MAC_EASE }}
+          >
+            {activeTab === "TALLY" ? (
           /* TAB 1: MEMBER & DUO ELIGIBILITY REVIEW & AUTO-TALLY */
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-gold-400/35 bg-gold-500/[0.08] p-4">
@@ -1336,7 +1463,7 @@ export function AdminDashboardClient({
                         type="button"
                         disabled={list.length === 0 || promotingKey !== null}
                         onClick={() => handlePromoteCategory(cat.id)}
-                        className="rounded-full border border-gold-400/40 bg-gold-500/15 px-3.5 py-1.5 text-xs font-semibold text-gold-300 hover:bg-gold-500/25 disabled:opacity-40 transition-all active:scale-[0.98] shrink-0"
+                        className="rounded-full border border-gold-400/40 bg-gold-500/15 px-3.5 py-1.5 text-xs font-semibold text-gold-300 hover:bg-gold-500/25 disabled:opacity-40 pressable shrink-0"
                       >
                         {promotingKey === `cat-${cat.id}`
                           ? "Promoting..."
@@ -1807,30 +1934,17 @@ export function AdminDashboardClient({
 
             {/* Category Review Filter Toolbar */}
             <div className="segmented-track flex flex-wrap items-center justify-between gap-2 rounded-2xl p-2">
-              <div className="flex flex-wrap items-center gap-1">
-                {(
-                  [
-                    { key: "ALL", label: "All Categories" },
-                    { key: "NEEDS_TOP_5", label: "Needs Top 5 (<5)" },
-                    { key: "READY", label: "Ready (5/5)" },
-                    { key: "HAS_INELIGIBLE", label: "Has Ineligible" },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => setPolishFilter(tab.key)}
-                    className={cn(
-                      "h-8 rounded-full px-3.5 text-xs font-medium transition-all duration-200 active:scale-[0.98] focus-ring",
-                      polishFilter === tab.key
-                        ? "border border-gold-400/45 bg-gold-500/20 text-gold-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
-                        : "border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
-                    )}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl
+                layoutId="admin-polish-filter"
+                value={polishFilter}
+                onChange={(val) => setPolishFilter(val)}
+                options={[
+                  { value: "ALL", label: "All Categories" },
+                  { value: "NEEDS_TOP_5", label: "Needs Top 5 (<5)" },
+                  { value: "READY", label: "Ready (5/5)" },
+                  { value: "HAS_INELIGIBLE", label: "Has Ineligible" },
+                ]}
+              />
               <span className="px-3 font-mono text-[11px] tabular-nums text-zinc-400">
                 Max {MAX_APPROVED_NOMINEES_PER_CATEGORY} approved per category
               </span>
@@ -1910,7 +2024,7 @@ export function AdminDashboardClient({
                           type="button"
                           disabled={approvingCatId === cat.id}
                           onClick={() => handleApproveCategory(cat.id, true)}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 transition-all active:scale-[0.98]"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 pressable"
                         >
                           {approvingCatId === cat.id ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -2054,7 +2168,7 @@ export function AdminDashboardClient({
                                     )
                                   }
                                   className={cn(
-                                    "inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-bold transition-all active:scale-[0.98]",
+                                    "inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-bold pressable",
                                     isIneligible
                                       ? "border-rose-400/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
                                       : "border-white/[0.12] bg-white/[0.05] text-zinc-300 hover:border-rose-400/40 hover:text-rose-200"
@@ -2088,7 +2202,7 @@ export function AdminDashboardClient({
                                     )
                                   }
                                   className={cn(
-                                    "inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-bold transition-all active:scale-[0.98] disabled:opacity-40",
+                                    "inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-bold pressable disabled:opacity-40",
                                     isApproved
                                       ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
                                       : "border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-emerald-500/20 hover:text-emerald-200 hover:border-emerald-400/40"
@@ -2120,7 +2234,7 @@ export function AdminDashboardClient({
                                   type="button"
                                   disabled={busy}
                                   onClick={() => handleSaveNomineePolish(nom.id)}
-                                  className="rounded-full border border-gold-400/40 bg-gold-500/15 p-2 text-gold-300 hover:bg-gold-500/30 transition-all active:scale-[0.95]"
+                                  className="rounded-full border border-gold-400/40 bg-gold-500/15 p-2 text-gold-300 hover:bg-gold-500/30 pressable"
                                   title="Save Details"
                                 >
                                   <Save className="h-3.5 w-3.5" />
@@ -2179,8 +2293,10 @@ export function AdminDashboardClient({
               })}
             </div>
           </div>
+            )}
+          </motion.div>
         )}
       </div>
-    </div>
+    </PageReveal>
   );
 }

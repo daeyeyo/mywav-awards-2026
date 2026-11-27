@@ -50,25 +50,6 @@ const config: Config = {
           "monospace",
         ],
       },
-      keyframes: {
-        shimmer: {
-          "0%": { backgroundPosition: "-200% 0" },
-          "100%": { backgroundPosition: "200% 0" },
-        },
-        "awards-shimmer": {
-          "0%, 100%": { backgroundPosition: "0% 50%" },
-          "50%": { backgroundPosition: "100% 50%" },
-        },
-        "pulse-glow": {
-          "0%, 100%": { boxShadow: "0 0 18px rgba(212, 175, 55, 0.16)" },
-          "50%": { boxShadow: "0 0 32px rgba(212, 175, 55, 0.36)" },
-        },
-      },
-      animation: {
-        shimmer: "shimmer 3.5s linear infinite",
-        "awards-shimmer": "awards-shimmer 7s ease infinite",
-        "pulse-glow": "pulse-glow 2.5s ease-in-out infinite",
-      },
     },
   },
   plugins: [],

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Award,
   CheckCircle2,
@@ -20,8 +21,11 @@ import {
   normalizeCustomValue,
   normalizeDuoPair,
 } from "@/lib/constants";
+import { DURATIONS, MAC_EASE } from "@/lib/motion";
 import { AuthGateCard } from "@/components/AuthGateCard";
 import { MemberAvatar } from "@/components/MemberAvatar";
+import { PageReveal } from "@/components/motion/PageReveal";
+import { SegmentedControl } from "@/components/motion/SegmentedControl";
 import { MemberSearchSelect } from "@/components/nominate/MemberSearchSelect";
 import { DuoSearchSelect } from "@/components/nominate/DuoSearchSelect";
 import { CustomNominationInput } from "@/components/nominate/CustomNominationInput";
@@ -284,19 +288,40 @@ export function NominationPortalClient({
   };
 
   const handleSaveReason = async (nom: Nomination) => {
-    setBusyNomId(nom.id);
+    const prevReason = nom.reason ?? "";
+    const nextReason = reasonEdits[nom.id] ?? "";
     setFeedback(null);
+
+    // Optimistically update reason immediately
+    setNominationsByCat((prev) => ({
+      ...prev,
+      [nom.category_id]: (prev[nom.category_id] ?? []).map((item) =>
+        item.id === nom.id ? { ...item, reason: nextReason } : item
+      ),
+    }));
+    setFeedback({
+      catId: nom.category_id,
+      type: "ok",
+      msg: "Context note saved!",
+    });
+
     try {
       const res = await fetch("/api/nominations", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: nom.id,
-          reason: reasonEdits[nom.id] ?? "",
+          reason: nextReason,
         }),
       });
       const json = await res.json();
       if (!res.ok) {
+        setNominationsByCat((prev) => ({
+          ...prev,
+          [nom.category_id]: (prev[nom.category_id] ?? []).map((item) =>
+            item.id === nom.id ? { ...item, reason: prevReason } : item
+          ),
+        }));
         setFeedback({
           catId: nom.category_id,
           type: "err",
@@ -311,39 +336,65 @@ export function NominationPortalClient({
           item.id === nom.id ? updated : item
         ),
       }));
+    } catch {
+      setNominationsByCat((prev) => ({
+        ...prev,
+        [nom.category_id]: (prev[nom.category_id] ?? []).map((item) =>
+          item.id === nom.id ? { ...item, reason: prevReason } : item
+        ),
+      }));
       setFeedback({
         catId: nom.category_id,
-        type: "ok",
-        msg: "Context note saved!",
+        type: "err",
+        msg: "Failed to update reason.",
       });
-    } finally {
-      setBusyNomId(null);
     }
   };
 
   const handleRemoveNomination = async (nom: Nomination) => {
-    setBusyNomId(nom.id);
+    const prevList = nominationsByCat[nom.category_id] ?? [];
     setFeedback(null);
+
+    // Optimistically remove immediately for zero perceived lag
+    setNominationsByCat((prev) => ({
+      ...prev,
+      [nom.category_id]: (prev[nom.category_id] ?? []).filter(
+        (item) => item.id !== nom.id
+      ),
+    }));
+    setFeedback({
+      catId: nom.category_id,
+      type: "ok",
+      msg: "Nomination removed.",
+    });
+
     try {
       const res = await fetch(
         `/api/nominations?id=${encodeURIComponent(nom.id)}`,
         { method: "DELETE" }
       );
-      if (res.ok) {
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
         setNominationsByCat((prev) => ({
           ...prev,
-          [nom.category_id]: (prev[nom.category_id] ?? []).filter(
-            (item) => item.id !== nom.id
-          ),
+          [nom.category_id]: prevList,
         }));
         setFeedback({
           catId: nom.category_id,
-          type: "ok",
-          msg: "Nomination removed.",
+          type: "err",
+          msg: json.error || "Failed to remove nomination.",
         });
       }
-    } finally {
-      setBusyNomId(null);
+    } catch {
+      setNominationsByCat((prev) => ({
+        ...prev,
+        [nom.category_id]: prevList,
+      }));
+      setFeedback({
+        catId: nom.category_id,
+        type: "err",
+        msg: "Failed to remove nomination.",
+      });
     }
   };
 
@@ -354,9 +405,13 @@ export function NominationPortalClient({
     (acc, list) => acc + list.length,
     0
   );
+  const progressRatio = Math.min(
+    1,
+    categoriesStartedCount / Math.max(1, categories.length)
+  );
 
   return (
-    <div className="mx-auto max-w-[1380px] px-4 py-8 sm:py-10 space-y-6">
+    <PageReveal className="mx-auto max-w-[1380px] px-4 py-8 sm:py-10 space-y-6">
       {/* Page Sub-Header Band */}
       <div className="glass-card-gold rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="space-y-3">
@@ -404,12 +459,9 @@ export function NominationPortalClient({
           <div className="pt-1">
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-gold-500 to-gold-300 transition-all duration-300"
+                className="h-full w-full origin-left rounded-full bg-gradient-to-r from-gold-500 to-gold-300 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
                 style={{
-                  width: `${Math.round(
-                    (categoriesStartedCount / Math.max(1, categories.length)) *
-                      100
-                  )}%`,
+                  transform: `scaleX(${progressRatio})`,
                 }}
               />
             </div>
@@ -428,53 +480,35 @@ export function NominationPortalClient({
         </div>
       )}
 
-      {/* Apple / HyperOS Segmented Filter Toolbar */}
+      {/* macOS Segmented Filter Toolbar */}
       <div className="segmented-track flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 rounded-2xl p-2">
         <div className="flex flex-wrap items-center gap-1">
-          {[
-            { key: "ALL", label: `All (${categories.length})` },
-            { key: "TIER_1", label: "Special" },
-            { key: "TIER_2", label: "Bonsang" },
-            { key: "TIER_3", label: "Daesang" },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTier(tab.key as CategoryTier | "ALL")}
-              className={cn(
-                "h-8 rounded-full px-3.5 text-xs font-medium transition-all duration-200 active:scale-[0.98] focus-ring",
-                activeTier === tab.key
-                  ? "border border-gold-400/45 bg-gold-500/20 text-gold-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
-                  : "border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
+          <SegmentedControl
+            layoutId="nom-tier-pill"
+            value={activeTier}
+            onChange={(val) => setActiveTier(val)}
+            options={[
+              { value: "ALL", label: `All (${categories.length})` },
+              { value: "TIER_1", label: "Special" },
+              { value: "TIER_2", label: "Bonsang" },
+              { value: "TIER_3", label: "Daesang" },
+            ]}
+          />
 
           <div className="hidden sm:block h-4 w-px bg-white/[0.1] mx-1.5" />
 
-          {(
-            [
-              { key: "ALL", label: "Any Status" },
-              { key: "REMAINING", label: "Slots Left" },
-              { key: "STARTED", label: "Started" },
-            ] as const
-          ).map((st) => (
-            <button
-              key={st.key}
-              type="button"
-              onClick={() => setStatusFilter(st.key)}
-              className={cn(
-                "h-8 rounded-full px-3 text-[11px] font-semibold transition-all duration-200 active:scale-[0.98] focus-ring",
-                statusFilter === st.key
-                  ? "border border-white/[0.14] bg-white/[0.12] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
-                  : "border border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
-              )}
-            >
-              {st.label}
-            </button>
-          ))}
+          <SegmentedControl
+            layoutId="nom-status-pill"
+            variant="neutral"
+            size="sm"
+            value={statusFilter}
+            onChange={(val) => setStatusFilter(val)}
+            options={[
+              { value: "ALL", label: "Any Status" },
+              { value: "REMAINING", label: "Slots Left" },
+              { value: "STARTED", label: "Started" },
+            ]}
+          />
         </div>
 
         <div className="relative w-full lg:w-64">
@@ -484,14 +518,14 @@ export function NominationPortalClient({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter categories..."
-            className="h-8 w-full rounded-full border border-white/[0.09] bg-white/[0.04] pl-8 pr-7 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-gold-400/60 focus:bg-white/[0.06] focus:outline-none focus:ring-2 focus:ring-gold-400/20 transition-all"
+            className="h-8 w-full rounded-full border border-white/[0.09] bg-white/[0.04] pl-8 pr-7 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-gold-400/60 focus:bg-white/[0.06] focus:outline-none focus:ring-2 focus:ring-gold-400/20 transition-[border-color,background-color] duration-150"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery("")}
               aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white pressable"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -500,9 +534,22 @@ export function NominationPortalClient({
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center py-20 text-zinc-400 gap-2 text-sm">
-          <Loader2 className="h-5 w-5 animate-spin text-gold-300" />
-          <span>Loading your nominations...</span>
+        <div className="grid gap-4 md:grid-cols-2">
+          {[0, 1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="panel-card rounded-2xl p-5 space-y-4 h-64 skeleton-pulse"
+            >
+              <div className="flex items-start justify-between border-b border-white/[0.07] pb-3.5">
+                <div className="space-y-2 flex-1">
+                  <div className="h-4 w-32 rounded-full bg-white/[0.08]" />
+                  <div className="h-5 w-52 rounded-lg bg-white/[0.1]" />
+                </div>
+                <div className="h-6 w-14 rounded-full bg-white/[0.08]" />
+              </div>
+              <div className="h-24 rounded-2xl bg-white/[0.04]" />
+            </div>
+          ))}
         </div>
       ) : visibleCategories.length === 0 ? (
         <div className="panel-card rounded-2xl p-10 text-center space-y-3">
@@ -547,7 +594,7 @@ export function NominationPortalClient({
               <div
                 key={cat.id}
                 className={cn(
-                  "panel-card rounded-2xl p-5 flex flex-col justify-between gap-4 transition-all duration-200",
+                  "panel-card rounded-2xl p-5 flex flex-col justify-between gap-4 transition-[border-color] duration-150 ease-out",
                   slotsFull
                     ? "border-emerald-400/35"
                     : savedList.length > 0
@@ -603,14 +650,22 @@ export function NominationPortalClient({
                   {/* Existing Saved Nominations List */}
                   {savedList.length > 0 && (
                     <div className="divide-y divide-white/[0.06] overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025]">
-                      {savedList.map((nom, idx) => {
-                        const nomBusy = busyNomId === nom.id;
-                        const reasonDraft = reasonEdits[nom.id] ?? "";
-                        const reasonDirty =
-                          reasonDraft.trim() !== (nom.reason ?? "").trim();
+                      <AnimatePresence initial={false}>
+                        {savedList.map((nom, idx) => {
+                          const nomBusy = busyNomId === nom.id;
+                          const reasonDraft = reasonEdits[nom.id] ?? "";
+                          const reasonDirty =
+                            reasonDraft.trim() !== (nom.reason ?? "").trim();
 
-                        return (
-                          <div key={nom.id} className="p-3.5 space-y-2.5">
+                          return (
+                            <motion.div
+                              key={nom.id}
+                              initial={{ opacity: 0, y: 4 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -4 }}
+                              transition={{ duration: DURATIONS.fast, ease: MAC_EASE }}
+                              className="p-3.5 space-y-2.5"
+                            >
                             <div className="flex items-center justify-between gap-2.5">
                               <div className="flex items-center gap-2.5 min-w-0">
                                 <span className="font-mono text-[11px] font-bold tabular-nums text-gold-300 shrink-0">
@@ -696,7 +751,7 @@ export function NominationPortalClient({
                                   type="button"
                                   disabled={nomBusy}
                                   onClick={() => handleRemoveNomination(nom)}
-                                  className="rounded-full border border-white/[0.09] bg-white/[0.04] p-1.5 text-zinc-400 hover:border-rose-400/40 hover:text-rose-300 transition shrink-0 focus-ring"
+                                  className="rounded-full border border-white/[0.09] bg-white/[0.04] p-1.5 text-zinc-400 hover:border-rose-400/40 hover:text-rose-300 pressable shrink-0 focus-ring"
                                   title="Remove nomination"
                                 >
                                   {nomBusy ? (
@@ -729,16 +784,17 @@ export function NominationPortalClient({
                                   type="button"
                                   disabled={nomBusy}
                                   onClick={() => handleSaveReason(nom)}
-                                  className="inline-flex items-center gap-1 rounded-full border border-gold-400/40 bg-gold-500/15 px-3 py-1.5 text-[11px] font-semibold text-gold-300 hover:bg-gold-500/25 transition shrink-0 focus-ring"
+                                  className="inline-flex items-center gap-1 rounded-full border border-gold-400/40 bg-gold-500/15 px-3 py-1.5 text-[11px] font-semibold text-gold-300 hover:bg-gold-500/25 pressable shrink-0 focus-ring"
                                 >
                                   <Save className="h-3 w-3" />
                                   Save
                                 </button>
                               )}
                             </div>
-                          </div>
-                        );
-                      })}
+                            </motion.div>
+                          );
+                        })}
+                      </AnimatePresence>
                     </div>
                   )}
 
@@ -835,24 +891,33 @@ export function NominationPortalClient({
                 </div>
 
                 {/* Feedback Footer */}
-                {catFeedback && (
-                  <div className="pt-2.5 border-t border-white/[0.06] text-xs">
-                    <span
-                      className={
-                        catFeedback.type === "ok"
-                          ? "text-emerald-300"
-                          : "text-rose-300"
-                      }
+                <AnimatePresence>
+                  {catFeedback && (
+                    <motion.div
+                      key={`${catFeedback.catId}-${catFeedback.msg}`}
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -3 }}
+                      transition={{ duration: DURATIONS.micro, ease: MAC_EASE }}
+                      className="pt-2.5 border-t border-white/[0.06] text-xs"
                     >
-                      {catFeedback.msg}
-                    </span>
-                  </div>
-                )}
+                      <span
+                        className={
+                          catFeedback.type === "ok"
+                            ? "text-emerald-300"
+                            : "text-rose-300"
+                        }
+                      >
+                        {catFeedback.msg}
+                      </span>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             );
           })}
         </div>
       )}
-    </div>
+    </PageReveal>
   );
 }

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import {
   Award,
   Compass,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PHASE_META } from "@/lib/constants";
+import { MAC_EASE, MAC_SPRING } from "@/lib/motion";
 import { CountdownClock } from "@/components/CountdownClock";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { cn } from "@/lib/utils";
@@ -34,13 +36,55 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
+
+  // Clear optimistic pending route as soon as navigation completes
+  useEffect(() => {
+    setPendingHref(null);
+    setMobileOpen(false);
+  }, [pathname]);
+
+  // Safety timeout so pendingHref can never stick if a navigation is cancelled
+  useEffect(() => {
+    if (!pendingHref) return;
+    const timer = window.setTimeout(() => setPendingHref(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [pendingHref]);
+
+  // Close mobile sheet on Escape
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
 
   // Hide global header & mobile dock on /live presenter stage for clean 16:9 Discord screen-share
   if (pathname?.startsWith("/live")) {
     return null;
   }
 
+  const activeHref = pendingHref ?? pathname;
   const phaseMeta = PHASE_META[effectivePhase] ?? PHASE_META.PHASE_1_NOMINATION;
+
+  const handleNavClick = (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    href: string,
+    closeSheet = false
+  ) => {
+    if (closeSheet) setMobileOpen(false);
+    if (
+      href !== pathname &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.shiftKey &&
+      !e.altKey
+    ) {
+      setPendingHref(href);
+    }
+  };
 
   const handleDiscordLogin = async () => {
     setAuthBusy(true);
@@ -128,6 +172,20 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
 
   return (
     <>
+      {/* Sleek GPU-only top navigation progress indicator */}
+      <AnimatePresence>
+        {pendingHref !== null && (
+          <motion.div
+            key="nav-progress"
+            initial={{ opacity: 0, scaleX: 0.12 }}
+            animate={{ opacity: 1, scaleX: 0.84 }}
+            exit={{ opacity: 0, scaleX: 1 }}
+            transition={{ duration: 0.25, ease: MAC_EASE }}
+            className="pointer-events-none fixed top-0 inset-x-0 z-50 h-[2px] origin-left bg-gradient-to-r from-gold-500 via-gold-300 to-amber-200"
+          />
+        )}
+      </AnimatePresence>
+
       <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#09090D]/75 backdrop-blur-xl backdrop-saturate-150">
         {/* Optional Announcement Strip */}
         {settings?.announcement_banner && (
@@ -146,9 +204,10 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
           {/* Left Zone: Brand Crest & Title */}
           <Link
             href="/"
-            className="flex items-center gap-2.5 group shrink-0 whitespace-nowrap focus-ring rounded-xl pr-1"
+            onClick={(e) => handleNavClick(e, "/")}
+            className="flex items-center gap-2.5 group shrink-0 whitespace-nowrap focus-ring rounded-xl pr-1 pressable"
           >
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-gold-400/35 bg-white/[0.05] group-hover:border-gold-300/60 transition-all duration-200 shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-gold-400/35 bg-white/[0.05] group-hover:border-gold-300/60 transition-colors duration-150 shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
               <img
                 src="/logos/mywav-icon.png"
                 alt="MYWAV Crest"
@@ -165,37 +224,50 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
             </div>
           </Link>
 
-          {/* Center Zone: Apple/HyperOS Segmented Pill Navigation (Never overlaps right zone) */}
+          {/* Center Zone: macOS Segmented Pill Navigation (Never overlaps right zone) */}
           <div className="flex items-center justify-center min-w-0">
-            <nav
-              aria-label="Primary"
-              className="hidden lg:flex items-center min-w-0 max-w-full overflow-x-auto no-scrollbar rounded-full border border-white/[0.08] bg-white/[0.04] p-1 gap-0.5 shadow-[inset_0_1px_2px_rgba(0,0,0,0.28)]"
-            >
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = pathname === item.href;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium tracking-[-0.01em] whitespace-nowrap shrink-0 transition-all duration-200 ease-out active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gold-400/60",
-                      active
-                        ? "bg-white/[0.11] text-white shadow-[0_1px_4px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.12)]"
-                        : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
-                    )}
-                  >
-                    <Icon
+            <LayoutGroup id="header-desktop-nav">
+              <nav
+                aria-label="Primary"
+                className="hidden lg:flex items-center min-w-0 max-w-full overflow-x-auto no-scrollbar rounded-full border border-white/[0.08] bg-white/[0.04] p-1 gap-0.5 shadow-[inset_0_1px_2px_rgba(0,0,0,0.28)]"
+              >
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeHref === item.href;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={(e) => handleNavClick(e, item.href)}
                       className={cn(
-                        "h-3.5 w-3.5 shrink-0 transition-colors",
-                        active ? "text-gold-300" : "text-zinc-500"
+                        "relative inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium tracking-[-0.01em] whitespace-nowrap shrink-0 pressable focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gold-400/60",
+                        active
+                          ? "text-white"
+                          : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
                       )}
-                    />
-                    <span className="whitespace-nowrap">{item.label}</span>
-                  </Link>
-                );
-              })}
-            </nav>
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="header-desktop-pill"
+                          transition={MAC_SPRING}
+                          style={{ borderRadius: 9999 }}
+                          className="pointer-events-none absolute inset-0 bg-white/[0.11] shadow-[0_1px_4px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.12)]"
+                        />
+                      )}
+                      <Icon
+                        className={cn(
+                          "relative z-10 h-3.5 w-3.5 shrink-0 transition-colors duration-150",
+                          active ? "text-gold-300" : "text-zinc-500"
+                        )}
+                      />
+                      <span className="relative z-10 whitespace-nowrap">
+                        {item.label}
+                      </span>
+                    </Link>
+                  );
+                })}
+              </nav>
+            </LayoutGroup>
           </div>
 
           {/* Right Zone: Single-Line Countdown Pill + User Profile / Auth + Mobile Sheet Toggle */}
@@ -209,7 +281,7 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
                   "border-0 rounded-none"
                 )}
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse shrink-0" />
+                <span className="h-1.5 w-1.5 rounded-full bg-current shrink-0" />
                 <span className="hidden xl:inline whitespace-nowrap">
                   {phaseMeta.shortLabel}
                 </span>
@@ -276,6 +348,7 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
             <button
               type="button"
               onClick={() => setMobileOpen((prev) => !prev)}
+              aria-expanded={mobileOpen}
               className="lg:hidden btn-glass inline-flex h-8 w-8 items-center justify-center rounded-full focus-ring shrink-0"
               aria-label="Toggle Menu"
             >
@@ -289,133 +362,148 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
         </div>
 
         {/* Mobile / Tablet Frosted Slide-Over Sheet */}
-        {mobileOpen && (
-          <div className="lg:hidden border-t border-white/[0.08] bg-[#0D0D13]/92 backdrop-blur-2xl px-4 py-3.5 space-y-3">
-            {/* Phase & MYT Telemetry Row */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2.5 text-xs">
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold",
-                  phaseMeta.accentClass
-                )}
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />
-                {phaseMeta.label}
-              </span>
-              <div className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
-                <CountdownClock
-                  targetIso={settings?.phase_end_at ?? null}
-                  compact
-                  expiredLabel="Pending"
-                />
-                <span className="font-mono text-[10px] tabular-nums text-zinc-500">
-                  MYT
-                </span>
-              </div>
-            </div>
-
-            {/* Mobile User Strip */}
-            {isAuthenticated && (
-              <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <MemberAvatar
-                    src={rawAvatar}
-                    discordId={session?.discordId ?? null}
-                    alt={displayName}
-                    size={256}
-                    className="h-8 w-8 rounded-full border border-gold-400/40 shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white truncate">
-                      {displayName}
-                    </div>
-                    <div className="text-[10px] text-zinc-400">
-                      {isAdmin
-                        ? "Admin · Verified MYWAV"
-                        : isVerifiedMember
-                          ? "Verified MYWAV Member"
-                          : "Signed In"}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  disabled={authBusy}
-                  className="btn-glass inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium shrink-0"
-                >
-                  <LogOut className="h-3 w-3" />
-                  Sign Out
-                </button>
-              </div>
-            )}
-
-            {/* All Navigation Links */}
-            <div className="grid grid-cols-2 gap-1.5">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = pathname === item.href;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => setMobileOpen(false)}
-                    className={cn(
-                      "flex items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-medium transition-all duration-200 active:scale-[0.98]",
-                      active
-                        ? "border-gold-400/35 bg-gold-500/15 text-gold-200"
-                        : "border-white/[0.06] bg-white/[0.03] text-zinc-300 hover:bg-white/[0.07] hover:text-white"
-                    )}
-                  >
-                    <Icon className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">{item.label}</span>
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </header>
-
-      {/* Mobile & Tablet HyperOS / iOS Floating Bottom Tab Bar */}
-      <nav
-        aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-white/[0.08] bg-[#09090D]/82 backdrop-blur-xl backdrop-saturate-150 pb-[env(safe-area-inset-bottom)]"
-      >
-        <div
-          className={cn(
-            "mx-auto grid h-16 max-w-lg items-center px-2",
-            bottomTabItems.length === 5 ? "grid-cols-5" : "grid-cols-4"
-          )}
-        >
-          {bottomTabItems.map((item) => {
-            const Icon = item.icon;
-            const active = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "flex flex-col items-center justify-center gap-1 rounded-2xl py-1.5 text-[10px] font-medium tracking-tight transition-all duration-200 active:scale-95",
-                  active
-                    ? "text-gold-300"
-                    : "text-zinc-400 hover:text-zinc-200"
-                )}
-              >
-                <div
+        <AnimatePresence>
+          {mobileOpen && (
+            <motion.div
+              key="mobile-nav-sheet"
+              initial={{ opacity: 0, y: -8, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -6, scale: 0.99 }}
+              transition={{ duration: 0.19, ease: MAC_EASE }}
+              className="lg:hidden border-t border-white/[0.08] bg-[#0D0D13]/92 backdrop-blur-2xl px-4 py-3.5 space-y-3 origin-top"
+            >
+              {/* Phase & MYT Telemetry Row */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2.5 text-xs">
+                <span
                   className={cn(
-                    "flex h-7 w-12 items-center justify-center rounded-full transition-colors",
-                    active ? "bg-gold-500/18 text-gold-300" : "bg-transparent"
+                    "inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold",
+                    phaseMeta.accentClass
                   )}
                 >
-                  <Icon className="h-4 w-4" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                  {phaseMeta.label}
+                </span>
+                <div className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                  <CountdownClock
+                    targetIso={settings?.phase_end_at ?? null}
+                    compact
+                    expiredLabel="Pending"
+                  />
+                  <span className="font-mono text-[10px] tabular-nums text-zinc-500">
+                    MYT
+                  </span>
                 </div>
-                <span className="truncate leading-none">{item.label}</span>
-              </Link>
-            );
-          })}
-        </div>
-      </nav>
+              </div>
+
+              {/* Mobile User Strip */}
+              {isAuthenticated && (
+                <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <MemberAvatar
+                      src={rawAvatar}
+                      discordId={session?.discordId ?? null}
+                      alt={displayName}
+                      size={256}
+                      className="h-8 w-8 rounded-full border border-gold-400/40 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-white truncate">
+                        {displayName}
+                      </div>
+                      <div className="text-[10px] text-zinc-400">
+                        {isAdmin
+                          ? "Admin · Verified MYWAV"
+                          : isVerifiedMember
+                            ? "Verified MYWAV Member"
+                            : "Signed In"}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    disabled={authBusy}
+                    className="btn-glass inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium shrink-0"
+                  >
+                    <LogOut className="h-3 w-3" />
+                    Sign Out
+                  </button>
+                </div>
+              )}
+
+              {/* All Navigation Links */}
+              <div className="grid grid-cols-2 gap-1.5">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeHref === item.href;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={(e) => handleNavClick(e, item.href, true)}
+                      className={cn(
+                        "flex items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-medium pressable",
+                        active
+                          ? "border-gold-400/35 bg-gold-500/15 text-gold-200"
+                          : "border-white/[0.06] bg-white/[0.03] text-zinc-300 hover:bg-white/[0.07] hover:text-white"
+                      )}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </header>
+
+      {/* Mobile & Tablet iOS/macOS Floating Bottom Tab Bar */}
+      <LayoutGroup id="header-mobile-dock">
+        <nav
+          aria-label="Mobile navigation"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-white/[0.08] bg-[#09090D]/82 backdrop-blur-xl backdrop-saturate-150 pb-[env(safe-area-inset-bottom)]"
+        >
+          <div
+            className={cn(
+              "mx-auto grid h-16 max-w-lg items-center px-2",
+              bottomTabItems.length === 5 ? "grid-cols-5" : "grid-cols-4"
+            )}
+          >
+            {bottomTabItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeHref === item.href;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={(e) => handleNavClick(e, item.href)}
+                  className={cn(
+                    "flex flex-col items-center justify-center gap-1 rounded-2xl py-1.5 text-[10px] font-medium tracking-tight transition-[transform,color] duration-150 ease-out active:scale-95",
+                    active
+                      ? "text-gold-300"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  )}
+                >
+                  <div className="relative flex h-7 w-12 items-center justify-center rounded-full">
+                    {active && (
+                      <motion.span
+                        layoutId="header-mobile-pill"
+                        transition={MAC_SPRING}
+                        style={{ borderRadius: 9999 }}
+                        className="pointer-events-none absolute inset-0 bg-gold-500/18"
+                      />
+                    )}
+                    <Icon className="relative z-10 h-4 w-4" />
+                  </div>
+                  <span className="truncate leading-none">{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+      </LayoutGroup>
     </>
   );
 }

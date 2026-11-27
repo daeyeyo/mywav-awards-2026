@@ -1,8 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toPng } from "html-to-image";
+import { AnimatePresence, motion } from "framer-motion";
 import { Download, Loader2, Sparkles, X } from "lucide-react";
+import { DURATIONS, MAC_EASE } from "@/lib/motion";
 import { resolveAvatarUrl, toCorsSafeImageUrl } from "@/lib/utils";
 import type {
   Category,
@@ -35,7 +37,14 @@ export function VoteReceiptModal({
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [downloading, setDownloading] = useState(false);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
 
   const rawAvatar = resolveAvatarUrl(
     session.member?.avatar_url ?? session.authProfile?.avatar_url,
@@ -69,8 +78,26 @@ export function VoteReceiptModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xl p-4 overflow-y-auto">
-      <div className="relative w-full max-w-lg space-y-4 my-auto">
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="vote-receipt-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: DURATIONS.fast, ease: MAC_EASE }}
+          onClick={onClose}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xl p-4 overflow-y-auto"
+        >
+          <motion.div
+            key="vote-receipt-dialog"
+            initial={{ opacity: 0, scale: 0.96, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 8 }}
+            transition={{ duration: DURATIONS.sheet, ease: MAC_EASE }}
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-lg space-y-4 my-auto"
+          >
         <div className="flex items-center justify-between text-white">
           <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-gold-300">
             <Sparkles className="h-4 w-4" />
@@ -202,7 +229,9 @@ export function VoteReceiptModal({
             Download PNG Ticket for Discord
           </button>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
