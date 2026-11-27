@@ -34,10 +34,10 @@ export function FinalistCard({
       whileTap={disabled ? undefined : { scale: 0.985 }}
       onClick={onSelect}
       className={cn(
-        "group relative flex flex-col justify-between overflow-hidden rounded-xl border p-3.5 text-left transition-all duration-200 ease-out focus-ring",
+        "group relative flex flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left transition-all duration-200 ease-out focus-ring",
         selected
-          ? "border-gold-400/80 bg-gradient-to-b from-gold-500/[0.11] to-[#14141C] ring-1 ring-gold-400/40 shadow-[0_8px_24px_rgba(212,175,55,0.16)]"
-          : "border-white/[0.09] bg-[#14141C] hover:border-white/25 hover:bg-[#181822]",
+          ? "border-gold-400/75 bg-gradient-to-b from-gold-500/[0.12] to-white/[0.03] ring-1 ring-gold-400/35 shadow-[inset_0_1px_0_rgba(245,223,150,0.22),0_10px_28px_rgba(212,175,55,0.16)]"
+          : "border-white/[0.08] bg-white/[0.03] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:border-white/20 hover:bg-white/[0.055]",
         disabled && !selected && "opacity-70 cursor-default"
       )}
     >
@@ -47,12 +47,12 @@ export function FinalistCard({
 
       {/* Finalist serial header */}
       <div className="relative z-10 flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.07]">
-        <span className="font-mono text-[10px] font-bold tabular-nums tracking-[0.18em] text-zinc-400">
+        <span className="font-mono text-[10px] font-bold tabular-nums tracking-[0.16em] text-zinc-400">
           FINALIST #{String(index + 1).padStart(2, "0")}
         </span>
         {selected ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-gold-400 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-obsidian shadow-sm">
-            <Check className="h-3 w-3 stroke-[3]" />
+          <span className="inline-flex items-center gap-1 rounded-full bg-gold-400 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-obsidian shadow-sm">
+            <Check className="h-3 w-3" />
             Picked
           </span>
         ) : (
@@ -72,7 +72,7 @@ export function FinalistCard({
               alt={nominee.display_name}
               size={512}
               className={cn(
-                "h-16 w-16 rounded-xl border-2 transition",
+                "h-16 w-16 rounded-2xl border-2 transition",
                 selected ? "border-gold-300" : "border-white/15"
               )}
             />
@@ -82,7 +82,7 @@ export function FinalistCard({
               alt={nominee.display_name}
               size={512}
               className={cn(
-                "h-16 w-16 rounded-xl border-2 transition",
+                "h-16 w-16 rounded-2xl border-2 transition",
                 selected ? "border-gold-300" : "border-white/15"
               )}
             />
@@ -95,7 +95,7 @@ export function FinalistCard({
               alt={nominee.display_name}
               size={512}
               className={cn(
-                "h-20 w-20 rounded-xl border-2 transition",
+                "h-20 w-20 rounded-2xl border-2 transition",
                 selected
                   ? "border-gold-300 shadow-[0_0_20px_rgba(212,175,55,0.35)]"
                   : "border-white/15"
@@ -119,7 +119,7 @@ export function FinalistCard({
         </div>
 
         {nominee.campaign_quote && (
-          <p className="line-clamp-2 text-[11px] italic text-gold-200/90 bg-[#0E0E14] rounded-lg px-2.5 py-1.5 border border-white/[0.06] w-full">
+          <p className="line-clamp-2 text-[11px] italic text-gold-200/90 bg-white/[0.03] rounded-xl px-2.5 py-1.5 border border-white/[0.06] w-full">
             &ldquo;{nominee.campaign_quote}&rdquo;
           </p>
         )}

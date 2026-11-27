@@ -69,17 +69,17 @@ export function VoteReceiptModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xl p-4 overflow-y-auto">
       <div className="relative w-full max-w-lg space-y-4 my-auto">
         <div className="flex items-center justify-between text-white">
-          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-gold-300">
+          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-gold-300">
             <Sparkles className="h-4 w-4" />
             Official Proof-of-Vote Receipt
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-white/[0.12] bg-[#171720] p-2 text-zinc-200 hover:bg-[#1E1E2A] transition focus-ring"
+            className="btn-glass rounded-full p-2 focus-ring"
           >
             <X className="h-4 w-4" />
           </button>
@@ -88,7 +88,7 @@ export function VoteReceiptModal({
         {/* Printable VIP Ballot Receipt Card */}
         <div
           ref={cardRef}
-          className="relative overflow-hidden rounded-2xl border border-gold-400/45 bg-[#0D0D12] p-6 text-white shadow-[0_25px_70px_rgba(212,175,55,0.18)]"
+          className="relative overflow-hidden rounded-3xl border border-gold-400/45 bg-[#0D0D12] p-6 text-white shadow-[0_25px_70px_rgba(212,175,55,0.18)]"
         >
           {/* Header Strip */}
           <div className="flex items-center justify-between border-b border-white/[0.1] pb-4">
@@ -192,7 +192,7 @@ export function VoteReceiptModal({
             type="button"
             onClick={handleDownloadPng}
             disabled={downloading}
-            className="btn-gold flex-1 inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm"
+            className="btn-gold flex-1 inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-sm"
           >
             {downloading ? (
               <Loader2 className="h-4 w-4 animate-spin" />

@@ -52,7 +52,7 @@ function OptionKindIcon({ kind }: { kind: DiscordOptionItem["kind"] }) {
     case "thread":
       return <MessageSquare className="h-4 w-4 text-amber-300 shrink-0" />;
     default:
-      return <Hash className="h-4 w-4 text-slate-300 shrink-0" />;
+      return <Hash className="h-4 w-4 text-zinc-300 shrink-0" />;
   }
 }
 
@@ -182,7 +182,7 @@ export function CustomNominationInput({
     <div ref={containerRef} className="space-y-2.5">
       <div className="relative">
         {discordCategory && (
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
         )}
         <input
           type="text"
@@ -200,7 +200,7 @@ export function CustomNominationInput({
           }}
           placeholder={placeholderText}
           className={cn(
-            "h-10 w-full rounded-lg border border-white/[0.11] bg-[#0E0E14] text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:border-gold-400/60 focus:outline-none focus:ring-2 focus:ring-gold-400/20 disabled:opacity-50",
+            "input-apple h-10 w-full text-xs sm:text-sm",
             discordCategory ? "pl-9 pr-9" : "px-3.5"
           )}
         />
@@ -210,7 +210,7 @@ export function CustomNominationInput({
 
         {/* Live Discord Guild Options Dropdown */}
         {dropdownOpen && !disabled && showDiscordCombobox && (
-          <div className="absolute left-0 right-0 z-30 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-white/[0.12] bg-[#171720] p-1.5 shadow-2xl">
+          <div className="absolute left-0 right-0 z-30 mt-1.5 max-h-64 overflow-y-auto rounded-2xl border border-white/[0.12] bg-[#16161E]/95 backdrop-blur-xl p-1.5 shadow-2xl">
             <div className="flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
               <span>
                 {discordCategory === "bot"

@@ -5,7 +5,7 @@
 @layer base {
   html {
     color-scheme: dark;
-    background-color: #0b0b0f;
+    background-color: #09090d;
     color: #f4f4f5;
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
@@ -14,46 +14,98 @@
   }
 
   body {
-    background-color: #0b0b0f;
+    background-color: #09090d;
     color: #f4f4f5;
     min-height: 100vh;
     overflow-x: hidden;
+  }
+
+  /* Uniform Apple SF Symbols / Xiaomi HyperOS icon geometry */
+  svg.lucide {
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 }
 
 @layer utilities {
   .font-display {
-    letter-spacing: -0.02em;
+    letter-spacing: -0.025em;
   }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Apple Frosted Glass + HyperOS Squircle Surfaces */
   .panel-card,
   .glass-card {
-    background-color: #121218;
-    border: 1px solid rgba(255, 255, 255, 0.085);
+    background-color: rgba(20, 20, 26, 0.78);
+    backdrop-filter: blur(20px) saturate(150%);
+    -webkit-backdrop-filter: blur(20px) saturate(150%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
     box-shadow:
-      0 1px 2px rgba(0, 0, 0, 0.35),
-      0 8px 24px rgba(0, 0, 0, 0.25);
+      inset 0 1px 0 rgba(255, 255, 255, 0.05),
+      0 2px 6px rgba(0, 0, 0, 0.35),
+      0 14px 36px rgba(0, 0, 0, 0.28);
   }
 
   .glass-card-gold {
     background: linear-gradient(
       180deg,
-      rgba(212, 175, 55, 0.08) 0%,
-      rgba(18, 18, 24, 0.98) 42%,
-      #121218 100%
+      rgba(212, 175, 55, 0.09) 0%,
+      rgba(22, 22, 29, 0.88) 44%,
+      rgba(16, 16, 22, 0.92) 100%
     );
-    border: 1px solid rgba(212, 175, 55, 0.32);
+    backdrop-filter: blur(22px) saturate(160%);
+    -webkit-backdrop-filter: blur(22px) saturate(160%);
+    border: 1px solid rgba(212, 175, 55, 0.28);
     box-shadow:
-      0 1px 2px rgba(0, 0, 0, 0.4),
-      0 12px 32px rgba(0, 0, 0, 0.32);
+      inset 0 1px 0 rgba(245, 223, 150, 0.18),
+      0 4px 12px rgba(0, 0, 0, 0.4),
+      0 18px 42px rgba(0, 0, 0, 0.34);
   }
 
-  .panel-toolbar {
-    background-color: #14141c;
+  .panel-toolbar,
+  .segmented-track {
+    background-color: rgba(255, 255, 255, 0.04);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
     border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+  }
+
+  .input-apple {
+    @apply rounded-xl border border-white/[0.09] bg-white/[0.04] text-zinc-100 placeholder:text-zinc-500 transition-all duration-200 ease-out focus:border-gold-400/60 focus:bg-white/[0.06] focus:outline-none focus:ring-2 focus:ring-gold-400/20 disabled:opacity-50;
+  }
+
+  .btn-glass {
+    background-color: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #f4f4f5;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    transition:
+      background-color 0.2s ease,
+      border-color 0.2s ease,
+      transform 0.15s ease;
+  }
+
+  .btn-glass:hover:not(:disabled) {
+    background-color: rgba(255, 255, 255, 0.1);
+    border-color: rgba(255, 255, 255, 0.18);
+  }
+
+  .btn-glass:active:not(:disabled) {
+    transform: scale(0.98);
   }
 
   .focus-ring {
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0B0F];
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090D];
   }
 
   .awards-shimmer-text {
@@ -75,33 +127,33 @@
 
   .btn-gold {
     background: linear-gradient(135deg, #f5df96 0%, #d4af37 52%, #b59226 100%);
-    color: #0b0b0f;
+    color: #09090d;
     font-weight: 700;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.45),
-      0 6px 20px rgba(212, 175, 55, 0.22);
+      inset 0 1px 0 rgba(255, 255, 255, 0.5),
+      0 6px 20px rgba(212, 175, 55, 0.24);
     transition:
       transform 0.15s ease,
-      box-shadow 0.18s ease,
-      filter 0.18s ease;
+      box-shadow 0.2s ease,
+      filter 0.2s ease;
   }
 
   .btn-gold:hover:not(:disabled) {
-    filter: brightness(1.05);
+    filter: brightness(1.04);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.6),
       0 10px 28px rgba(212, 175, 55, 0.34);
     transform: translateY(-1px);
   }
 
   .btn-gold:active:not(:disabled) {
-    transform: scale(0.985);
+    transform: scale(0.98);
   }
 
   .btn-gold:focus-visible {
     outline: none;
     box-shadow:
-      0 0 0 2px #0b0b0f,
+      0 0 0 2px #09090d,
       0 0 0 4px rgba(229, 195, 88, 0.75);
   }
 
@@ -115,7 +167,7 @@
       125deg,
       transparent 24%,
       rgba(255, 255, 255, 0.04) 44%,
-      rgba(212, 175, 55, 0.09) 52%,
+      rgba(212, 175, 55, 0.08) 52%,
       rgba(228, 228, 231, 0.04) 60%,
       transparent 78%
     );
@@ -138,7 +190,7 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #0b0b0f;
+  background: #09090d;
 }
 
 ::-webkit-scrollbar-thumb {

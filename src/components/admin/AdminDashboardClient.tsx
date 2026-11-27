@@ -810,11 +810,11 @@ export function AdminDashboardClient({
   const votingDeployed = settings.voting_deployed === true;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:py-10 space-y-6">
+    <div className="mx-auto max-w-[1380px] px-4 py-8 sm:py-10 space-y-6">
       {/* Top Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
         <div>
-          <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-gold-300">
+          <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em] text-gold-300">
             <ShieldCheck className="h-4 w-4" />
             MYWAV Awards 2026 · Control Center
           </div>
@@ -825,7 +825,7 @@ export function AdminDashboardClient({
         <div className="flex items-center gap-2.5">
           <Link
             href="/live"
-            className="inline-flex items-center gap-2 rounded-lg border border-gold-400/40 bg-gold-500/15 px-4 py-2 text-xs font-bold text-gold-300 hover:bg-gold-500/25 transition focus-ring"
+            className="inline-flex items-center gap-2 rounded-full border border-gold-400/40 bg-gold-500/15 px-4 py-2 text-xs font-bold text-gold-300 hover:bg-gold-500/25 transition-all active:scale-[0.98] focus-ring"
           >
             <Radio className="h-4 w-4" />
             Open /live Presenter Stage
@@ -833,7 +833,7 @@ export function AdminDashboardClient({
           <button
             type="button"
             onClick={() => loadModeration()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#14141C] px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-[#1A1A24] transition focus-ring"
+            className="btn-glass inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold focus-ring"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Refresh
@@ -842,11 +842,11 @@ export function AdminDashboardClient({
       </div>
 
       {migrationNeeded && (
-        <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-xs sm:text-sm text-amber-200 flex items-start gap-2.5">
+        <div className="rounded-2xl border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-xs sm:text-sm text-amber-200 flex items-start gap-2.5">
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-300" />
           <span>
             Run{" "}
-            <code className="rounded bg-black/35 px-1.5 py-0.5 font-mono text-xs text-gold-200">
+            <code className="rounded-lg bg-black/35 px-1.5 py-0.5 font-mono text-xs text-gold-200">
               supabase/migrations/2026_voting_lifecycle_and_tickets.sql
             </code>{" "}
             in Supabase SQL Editor to enable eligibility reviews, deployment
@@ -858,7 +858,7 @@ export function AdminDashboardClient({
       {bannerMsg && (
         <div
           className={cn(
-            "rounded-xl border px-4 py-3 text-xs sm:text-sm flex items-center justify-between gap-3",
+            "rounded-2xl border px-4 py-3 text-xs sm:text-sm flex items-center justify-between gap-3",
             bannerMsg.type === "ok"
               ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-200"
               : "border-rose-400/40 bg-rose-500/10 text-rose-200"
@@ -899,7 +899,7 @@ export function AdminDashboardClient({
             sub: `${stats.today_tickets_claimed} tickets claimed today (MYT)`,
           },
         ].map((kpi) => (
-          <div key={kpi.label} className="panel-card rounded-xl p-5 space-y-1.5">
+          <div key={kpi.label} className="panel-card rounded-2xl p-5 space-y-1.5">
             <div className="text-xs font-medium text-zinc-400">{kpi.label}</div>
             <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-gold-300">
               {kpi.val}
@@ -910,11 +910,11 @@ export function AdminDashboardClient({
       </div>
 
       {/* Explicit Admin Voting Deployment Gate */}
-      <div className="glass-card-gold rounded-2xl p-5 sm:p-6 space-y-4">
+      <div className="glass-card-gold rounded-3xl p-6 sm:p-7 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2.5">
-              <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em] text-gold-300">
+              <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-gold-300">
                 <Rocket className="h-4 w-4" />
                 Explicit Voting Deployment Gate
               </span>
@@ -962,7 +962,7 @@ export function AdminDashboardClient({
             </p>
 
             {votingDeployed && settings.voting_deployed_at && (
-              <p className="text-[11px] font-mono text-emerald-300/90">
+              <p className="text-[11px] font-mono tabular-nums text-emerald-300/90">
                 Deployed at {formatMytDateTime(settings.voting_deployed_at)}
               </p>
             )}
@@ -974,7 +974,7 @@ export function AdminDashboardClient({
                 type="button"
                 disabled={approvingAllTop5 || openingVoting}
                 onClick={handleApproveTop5All}
-                className="inline-flex items-center gap-2 rounded-lg border border-white/[0.12] bg-[#171720] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1E1E2A] disabled:opacity-50 transition focus-ring"
+                className="btn-glass inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-semibold focus-ring"
               >
                 {approvingAllTop5 ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -989,7 +989,7 @@ export function AdminDashboardClient({
               <>
                 <Link
                   href="/vote"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-gold-400/40 bg-gold-500/15 px-4 py-2.5 text-xs font-semibold text-gold-200 hover:bg-gold-500/25 transition"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/40 bg-gold-500/15 px-4 py-2.5 text-xs font-semibold text-gold-200 hover:bg-gold-500/25 transition-all active:scale-[0.98]"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
                   View /vote
@@ -998,7 +998,7 @@ export function AdminDashboardClient({
                   type="button"
                   disabled={openingVoting}
                   onClick={handleUndeployVoting}
-                  className="inline-flex items-center gap-2 rounded-lg border border-rose-400/40 bg-rose-500/15 px-4 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50 transition"
+                  className="inline-flex items-center gap-2 rounded-full border border-rose-400/40 bg-rose-500/15 px-4 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50 transition-all active:scale-[0.98]"
                 >
                   {openingVoting ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -1013,7 +1013,7 @@ export function AdminDashboardClient({
                 type="button"
                 disabled={openingVoting || approvalSummary.approved === 0}
                 onClick={() => handleDeployVoting(false)}
-                className="btn-gold inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-xs sm:text-sm"
+                className="btn-gold inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-xs sm:text-sm"
               >
                 {openingVoting ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -1028,7 +1028,7 @@ export function AdminDashboardClient({
 
         {/* Inline confirmation when deploying with <5 approved finalists in some categories */}
         {deployConfirm && (
-          <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-4 space-y-3">
+          <div className="rounded-2xl border border-amber-400/40 bg-amber-500/10 p-4 space-y-3">
             <div className="flex items-start gap-2.5 text-xs text-amber-100">
               <AlertTriangle className="h-4 w-4 text-amber-300 shrink-0 mt-0.5" />
               <div className="space-y-1">
@@ -1054,7 +1054,7 @@ export function AdminDashboardClient({
                 type="button"
                 disabled={openingVoting}
                 onClick={() => handleDeployVoting(true)}
-                className="btn-gold inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs"
+                className="btn-gold inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs"
               >
                 {openingVoting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 Confirm &amp; Deploy Voting Anyway
@@ -1062,7 +1062,7 @@ export function AdminDashboardClient({
               <button
                 type="button"
                 onClick={() => setDeployConfirm(null)}
-                className="rounded-lg border border-white/[0.12] bg-[#171720] px-3.5 py-2 text-xs text-zinc-300 hover:text-white"
+                className="btn-glass rounded-full px-4 py-2 text-xs"
               >
                 Cancel &amp; Finish Top 5
               </button>
@@ -1074,7 +1074,7 @@ export function AdminDashboardClient({
       {/* Global Event Controls & Discord Member Sync */}
       <div className="grid gap-5 lg:grid-cols-2">
         {/* Global State Machine */}
-        <div className="panel-card rounded-xl p-5 sm:p-6 space-y-4">
+        <div className="panel-card rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center gap-2 text-sm font-bold text-white border-b border-white/[0.07] pb-3">
             <Settings className="h-4 w-4 text-gold-300" />
             Event Phase &amp; Schedule (MYT / UTC+8)
@@ -1091,14 +1091,14 @@ export function AdminDashboardClient({
                     current_phase: e.target.value as EventPhase,
                   }))
                 }
-                className="h-10 w-full rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3 text-xs sm:text-sm text-white focus:border-gold-400/60 focus:outline-none"
+                className="input-apple h-10 w-full bg-[#121218] px-3 text-xs sm:text-sm"
               >
                 {PHASE_SEQUENCE.map((p) => {
                   const requiresDeploy =
                     (p === "PHASE_3_VOTING" || p === "PHASE_4_BLIND") &&
                     !votingDeployed;
                   return (
-                    <option key={p} value={p} disabled={requiresDeploy}>
+                    <option key={p} value={p} disabled={requiresDeploy} className="bg-[#121218]">
                       {PHASE_META[p].label}
                       {requiresDeploy ? " (Deploy Voting first)" : ""}
                     </option>
@@ -1115,7 +1115,7 @@ export function AdminDashboardClient({
                 type="datetime-local"
                 value={phaseEndInput}
                 onChange={(e) => setPhaseEndInput(e.target.value)}
-                className="h-10 w-full rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3 text-xs sm:text-sm text-white focus:border-gold-400/60 focus:outline-none"
+                className="input-apple h-10 w-full px-3 text-xs sm:text-sm"
               />
             </div>
           </div>
@@ -1134,7 +1134,7 @@ export function AdminDashboardClient({
                 }))
               }
               placeholder="Optional banner message..."
-              className="h-10 w-full rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3.5 text-xs sm:text-sm text-white focus:border-gold-400/60 focus:outline-none"
+              className="input-apple h-10 w-full px-3.5 text-xs sm:text-sm"
             />
           </div>
 
@@ -1175,7 +1175,7 @@ export function AdminDashboardClient({
             type="button"
             onClick={handleSaveSettings}
             disabled={savingSettings}
-            className="btn-gold inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-xs"
+            className="btn-gold inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs"
           >
             {savingSettings ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1187,7 +1187,7 @@ export function AdminDashboardClient({
         </div>
 
         {/* Discord Member Sync + JSON Fallback */}
-        <div className="panel-card rounded-xl p-5 sm:p-6 space-y-4">
+        <div className="panel-card rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center gap-2 text-sm font-bold text-white border-b border-white/[0.07] pb-3">
             <Users className="h-4 w-4 text-gold-300" />
             Malaysian WAV Server Member Sync
@@ -1204,7 +1204,7 @@ export function AdminDashboardClient({
               type="button"
               onClick={handleDiscordSync}
               disabled={syncingDiscord}
-              className="btn-gold inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs"
+              className="btn-gold inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs"
             >
               {syncingDiscord ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1214,7 +1214,7 @@ export function AdminDashboardClient({
               Sync via Discord Bot API
             </button>
 
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-white/[0.12] bg-[#171720] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1E1E2A] transition">
+            <label className="btn-glass inline-flex cursor-pointer items-center gap-2 rounded-full px-4 py-2.5 text-xs font-semibold">
               {uploadingJson ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
@@ -1232,7 +1232,7 @@ export function AdminDashboardClient({
             <button
               type="button"
               onClick={downloadSampleJson}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#14141C] px-3 py-2.5 text-xs text-zinc-300 hover:bg-[#1A1A24] hover:text-white transition"
+              className="btn-glass inline-flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-xs text-zinc-300"
             >
               <Download className="h-3.5 w-3.5" />
               Sample JSON
@@ -1243,7 +1243,7 @@ export function AdminDashboardClient({
 
       {/* Phase 1 -> Phase 2 Workbench Tabs */}
       <div className="space-y-5">
-        <div className="panel-toolbar flex flex-wrap items-center gap-1.5 rounded-xl p-1.5">
+        <div className="segmented-track flex flex-wrap items-center gap-1 rounded-2xl p-1.5">
           {[
             {
               key: "TALLY" as const,
@@ -1268,9 +1268,9 @@ export function AdminDashboardClient({
                 type="button"
                 onClick={() => setActiveTab(t.key)}
                 className={cn(
-                  "inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-medium transition focus-ring",
+                  "inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs sm:text-sm font-medium transition-all duration-200 active:scale-[0.98] focus-ring",
                   activeTab === t.key
-                    ? "border border-gold-400/50 bg-gold-500/15 text-gold-200"
+                    ? "border border-gold-400/45 bg-gold-500/20 text-gold-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
                     : "border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
                 )}
               >
@@ -1289,7 +1289,7 @@ export function AdminDashboardClient({
         ) : activeTab === "TALLY" ? (
           /* TAB 1: MEMBER & DUO ELIGIBILITY REVIEW & AUTO-TALLY */
           <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gold-400/35 bg-gold-500/[0.08] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-gold-400/35 bg-gold-500/[0.08] p-4">
               <div>
                 <h2 className="font-display text-base font-bold text-white">
                   Incoming Nominations &amp; Eligibility Review (Member &amp; Duo)
@@ -1304,7 +1304,7 @@ export function AdminDashboardClient({
                 type="button"
                 onClick={handleAutoPromoteAll}
                 disabled={promotingKey !== null}
-                className="btn-gold inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs"
+                className="btn-gold inline-flex items-center gap-2 rounded-full px-4.5 py-2.5 text-xs"
               >
                 {promotingKey === "all" ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1321,7 +1321,7 @@ export function AdminDashboardClient({
                 return (
                   <div
                     key={cat.id}
-                    className="panel-card rounded-xl p-5 space-y-3.5"
+                    className="panel-card rounded-2xl p-5 space-y-3.5"
                   >
                     <div className="flex items-start justify-between gap-3 border-b border-white/[0.07] pb-3">
                       <div>
@@ -1336,7 +1336,7 @@ export function AdminDashboardClient({
                         type="button"
                         disabled={list.length === 0 || promotingKey !== null}
                         onClick={() => handlePromoteCategory(cat.id)}
-                        className="rounded-lg border border-gold-400/40 bg-gold-500/15 px-3 py-1.5 text-xs font-semibold text-gold-300 hover:bg-gold-500/25 disabled:opacity-40 transition shrink-0"
+                        className="rounded-full border border-gold-400/40 bg-gold-500/15 px-3.5 py-1.5 text-xs font-semibold text-gold-300 hover:bg-gold-500/25 disabled:opacity-40 transition-all active:scale-[0.98] shrink-0"
                       >
                         {promotingKey === `cat-${cat.id}`
                           ? "Promoting..."
@@ -1349,7 +1349,7 @@ export function AdminDashboardClient({
                         No nominations submitted yet.
                       </p>
                     ) : (
-                      <div className="divide-y divide-white/[0.06] max-h-80 overflow-y-auto rounded-lg border border-white/[0.07] bg-[#0E0E14]">
+                      <div className="divide-y divide-white/[0.06] max-h-80 overflow-y-auto rounded-2xl border border-white/[0.07] bg-white/[0.02]">
                         {list.map((item, idx) => {
                           const promoted = officialByCatAndKey.get(
                             `${cat.id}:${item.key}`
@@ -1508,7 +1508,7 @@ export function AdminDashboardClient({
         ) : activeTab === "MERGE" ? (
           /* TAB 2: CUSTOM CATEGORY REVIEW & MERGE WORKBENCH */
           <div className="grid gap-5 lg:grid-cols-[1.2fr_0.8fr]">
-            <div className="panel-card rounded-xl p-5 space-y-4">
+            <div className="panel-card rounded-2xl p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3">
                 <h2 className="font-display text-base font-bold text-white">
                   Raw Submissions (Eligibility &amp; Similarity Grouping)
@@ -1519,10 +1519,10 @@ export function AdminDashboardClient({
                     setSelectedCustomCatId(Number(e.target.value));
                     setSelectedRawKeys([]);
                   }}
-                  className="h-9 rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3 text-xs font-semibold text-white focus:border-gold-400/60 focus:outline-none"
+                  className="input-apple h-9 bg-[#121218] px-3 text-xs font-semibold"
                 >
                   {customCats.map((c) => (
-                    <option key={c.id} value={c.id}>
+                    <option key={c.id} value={c.id} className="bg-[#121218]">
                       #{c.sort_order} · {c.name}
                     </option>
                   ))}
@@ -1534,7 +1534,7 @@ export function AdminDashboardClient({
                   No custom submissions in this category yet.
                 </p>
               ) : (
-                <div className="divide-y divide-white/[0.06] max-h-[520px] overflow-y-auto rounded-lg border border-white/[0.08] bg-[#0E0E14]">
+                <div className="divide-y divide-white/[0.06] max-h-[520px] overflow-y-auto rounded-2xl border border-white/[0.08] bg-white/[0.02]">
                   {currentCustomItems.map((item) => {
                     const checked = selectedRawKeys.includes(
                       item.custom_normalized
@@ -1676,7 +1676,7 @@ export function AdminDashboardClient({
             </div>
 
             {/* Right Merge & Queue Panel */}
-            <div className="glass-card-gold rounded-xl p-5 space-y-4 h-fit">
+            <div className="glass-card-gold rounded-2xl p-5 space-y-4 h-fit">
               <div className="flex items-center gap-2 font-display text-base font-bold text-white border-b border-white/[0.07] pb-3">
                 <GitMerge className="h-4 w-4 text-gold-300" />
                 Merge &amp; Queue for Top 5 Approval
@@ -1697,7 +1697,7 @@ export function AdminDashboardClient({
                   value={mergeTitle}
                   onChange={(e) => setMergeTitle(e.target.value)}
                   placeholder='e.g. "Kotone Bot"'
-                  className="h-10 w-full rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3.5 text-sm text-white focus:border-gold-400/60 focus:outline-none"
+                  className="input-apple h-10 w-full px-3.5 text-sm"
                 />
               </div>
 
@@ -1710,7 +1710,7 @@ export function AdminDashboardClient({
                   value={mergeIconUrl}
                   onChange={(e) => setMergeIconUrl(e.target.value)}
                   placeholder="https://..."
-                  className="h-10 w-full rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3.5 text-sm text-white focus:border-gold-400/60 focus:outline-none"
+                  className="input-apple h-10 w-full px-3.5 text-sm"
                 />
               </div>
 
@@ -1724,7 +1724,7 @@ export function AdminDashboardClient({
                   value={mergeQuote}
                   onChange={(e) => setMergeQuote(e.target.value)}
                   placeholder="Short hype line for the voting card..."
-                  className="h-10 w-full rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3.5 text-sm text-white focus:border-gold-400/60 focus:outline-none"
+                  className="input-apple h-10 w-full px-3.5 text-sm"
                 />
               </div>
 
@@ -1732,7 +1732,7 @@ export function AdminDashboardClient({
                 type="button"
                 disabled={merging || selectedRawKeys.length === 0}
                 onClick={handleMergeAndPromote}
-                className="btn-gold w-full inline-flex items-center justify-center gap-2 rounded-lg px-4 py-3 text-xs"
+                className="btn-gold w-full inline-flex items-center justify-center gap-2 rounded-full px-4 py-3 text-xs"
               >
                 {merging ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -1747,7 +1747,7 @@ export function AdminDashboardClient({
           /* TAB 3: TOP 5 SELECTION, ELIGIBILITY & FINALIST POLISH */
           <div className="space-y-5">
             {/* Manual Add Box */}
-            <div className="panel-card rounded-xl p-5 space-y-4">
+            <div className="panel-card rounded-2xl p-5 space-y-4">
               <div className="flex items-center gap-2 text-sm font-bold text-white">
                 <Plus className="h-4 w-4 text-gold-300" />
                 Add Official Nominee Manually (Starts Eligible · Pending Top 5)
@@ -1756,10 +1756,10 @@ export function AdminDashboardClient({
                 <select
                   value={manualCatId}
                   onChange={(e) => setManualCatId(Number(e.target.value))}
-                  className="h-9 rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3 text-xs text-white focus:border-gold-400/60 focus:outline-none"
+                  className="input-apple h-9 bg-[#121218] px-3 text-xs"
                 >
                   {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
+                    <option key={c.id} value={c.id} className="bg-[#121218]">
                       #{c.sort_order} · {c.name}
                     </option>
                   ))}
@@ -1769,21 +1769,21 @@ export function AdminDashboardClient({
                   value={manualTitle}
                   onChange={(e) => setManualTitle(e.target.value)}
                   placeholder="Display Name *"
-                  className="h-9 rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3 text-xs text-white focus:border-gold-400/60 focus:outline-none"
+                  className="input-apple h-9 px-3 text-xs"
                 />
                 <input
                   type="text"
                   value={manualSubtitle}
                   onChange={(e) => setManualSubtitle(e.target.value)}
                   placeholder="Subtitle / @handle"
-                  className="h-9 rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3 text-xs text-white focus:border-gold-400/60 focus:outline-none"
+                  className="input-apple h-9 px-3 text-xs"
                 />
                 <input
                   type="url"
                   value={manualAvatar}
                   onChange={(e) => setManualAvatar(e.target.value)}
                   placeholder="Avatar / Icon URL"
-                  className="h-9 rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3 text-xs text-white focus:border-gold-400/60 focus:outline-none"
+                  className="input-apple h-9 px-3 text-xs"
                 />
                 <div className="flex gap-2">
                   <input
@@ -1791,13 +1791,13 @@ export function AdminDashboardClient({
                     value={manualQuote}
                     onChange={(e) => setManualQuote(e.target.value)}
                     placeholder="Campaign Quote"
-                    className="h-9 flex-1 rounded-lg border border-white/[0.11] bg-[#0E0E14] px-3 text-xs text-white focus:border-gold-400/60 focus:outline-none"
+                    className="input-apple h-9 flex-1 px-3 text-xs"
                   />
                   <button
                     type="button"
                     disabled={addingManual || !manualTitle.trim()}
                     onClick={handleAddManualNominee}
-                    className="btn-gold h-9 rounded-lg px-4 text-xs shrink-0"
+                    className="btn-gold h-9 rounded-full px-4 text-xs shrink-0"
                   >
                     Add
                   </button>
@@ -1806,8 +1806,8 @@ export function AdminDashboardClient({
             </div>
 
             {/* Category Review Filter Toolbar */}
-            <div className="panel-toolbar flex flex-wrap items-center justify-between gap-2 rounded-xl p-2">
-              <div className="flex flex-wrap items-center gap-1.5">
+            <div className="segmented-track flex flex-wrap items-center justify-between gap-2 rounded-2xl p-2">
+              <div className="flex flex-wrap items-center gap-1">
                 {(
                   [
                     { key: "ALL", label: "All Categories" },
@@ -1821,9 +1821,9 @@ export function AdminDashboardClient({
                     type="button"
                     onClick={() => setPolishFilter(tab.key)}
                     className={cn(
-                      "h-8 rounded-lg px-3 text-xs font-medium transition focus-ring",
+                      "h-8 rounded-full px-3.5 text-xs font-medium transition-all duration-200 active:scale-[0.98] focus-ring",
                       polishFilter === tab.key
-                        ? "border border-gold-400/50 bg-gold-500/15 text-gold-200"
+                        ? "border border-gold-400/45 bg-gold-500/20 text-gold-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
                         : "border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
                     )}
                   >
@@ -1831,7 +1831,7 @@ export function AdminDashboardClient({
                   </button>
                 ))}
               </div>
-              <span className="px-2 font-mono text-[11px] text-zinc-400">
+              <span className="px-3 font-mono text-[11px] tabular-nums text-zinc-400">
                 Max {MAX_APPROVED_NOMINEES_PER_CATEGORY} approved per category
               </span>
             </div>
@@ -1878,7 +1878,7 @@ export function AdminDashboardClient({
                 return (
                   <div
                     key={cat.id}
-                    className="panel-card rounded-xl p-5 space-y-3"
+                    className="panel-card rounded-2xl p-5 space-y-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3">
                       <div className="flex flex-wrap items-center gap-2.5">
@@ -1910,7 +1910,7 @@ export function AdminDashboardClient({
                           type="button"
                           disabled={approvingCatId === cat.id}
                           onClick={() => handleApproveCategory(cat.id, true)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 transition"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 transition-all active:scale-[0.98]"
                         >
                           {approvingCatId === cat.id ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1924,7 +1924,7 @@ export function AdminDashboardClient({
                             type="button"
                             disabled={approvingCatId === cat.id}
                             onClick={() => handleApproveCategory(cat.id, false)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#171720] px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:bg-[#1E1E2A] transition"
+                            className="btn-glass inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold"
                           >
                             Unapprove All
                           </button>
@@ -1957,11 +1957,11 @@ export function AdminDashboardClient({
                           <div
                             key={nom.id}
                             className={cn(
-                              "rounded-lg border p-3 space-y-2.5",
+                              "rounded-2xl border p-3.5 space-y-2.5",
                               isIneligible
                                 ? "border-rose-400/30 bg-rose-500/[0.05]"
                                 : isApproved
-                                  ? "border-emerald-400/30 bg-[#0E0E14]"
+                                  ? "border-emerald-400/30 bg-white/[0.025]"
                                   : "border-amber-400/30 bg-amber-500/[0.04]"
                             )}
                           >
@@ -1997,7 +1997,7 @@ export function AdminDashboardClient({
                                   }))
                                 }
                                 placeholder="Name"
-                                className="h-8 rounded-lg border border-white/[0.1] bg-[#14141C] px-2.5 text-xs text-white focus:border-gold-400/50 focus:outline-none"
+                                className="input-apple h-8 px-2.5 text-xs text-white"
                               />
                               <input
                                 type="text"
@@ -2009,7 +2009,7 @@ export function AdminDashboardClient({
                                   }))
                                 }
                                 placeholder="@username / Subtitle"
-                                className="h-8 rounded-lg border border-white/[0.1] bg-[#14141C] px-2.5 text-xs text-zinc-300 focus:border-gold-400/50 focus:outline-none"
+                                className="input-apple h-8 px-2.5 text-xs text-zinc-300"
                               />
                               <input
                                 type="text"
@@ -2024,7 +2024,7 @@ export function AdminDashboardClient({
                                   }))
                                 }
                                 placeholder="Avatar / Icon URL"
-                                className="h-8 rounded-lg border border-white/[0.1] bg-[#14141C] px-2.5 text-xs text-zinc-300 focus:border-gold-400/50 focus:outline-none"
+                                className="input-apple h-8 px-2.5 text-xs text-zinc-300"
                               />
                               <input
                                 type="text"
@@ -2040,7 +2040,7 @@ export function AdminDashboardClient({
                                   }))
                                 }
                                 placeholder="1-line Campaign Quote..."
-                                className="h-8 rounded-lg border border-white/[0.1] bg-[#14141C] px-2.5 text-xs text-gold-200 focus:border-gold-400/50 focus:outline-none"
+                                className="input-apple h-8 px-2.5 text-xs text-gold-200"
                               />
 
                               <div className="flex flex-wrap items-center gap-1.5">
@@ -2054,10 +2054,10 @@ export function AdminDashboardClient({
                                     )
                                   }
                                   className={cn(
-                                    "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition",
+                                    "inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-bold transition-all active:scale-[0.98]",
                                     isIneligible
                                       ? "border-rose-400/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
-                                      : "border-white/[0.12] bg-[#171720] text-zinc-300 hover:border-rose-400/40 hover:text-rose-200"
+                                      : "border-white/[0.12] bg-white/[0.05] text-zinc-300 hover:border-rose-400/40 hover:text-rose-200"
                                   )}
                                   title={
                                     isIneligible
@@ -2088,7 +2088,7 @@ export function AdminDashboardClient({
                                     )
                                   }
                                   className={cn(
-                                    "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition disabled:opacity-40",
+                                    "inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-bold transition-all active:scale-[0.98] disabled:opacity-40",
                                     isApproved
                                       ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
                                       : "border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-emerald-500/20 hover:text-emerald-200 hover:border-emerald-400/40"
@@ -2120,7 +2120,7 @@ export function AdminDashboardClient({
                                   type="button"
                                   disabled={busy}
                                   onClick={() => handleSaveNomineePolish(nom.id)}
-                                  className="rounded-lg border border-gold-400/40 bg-gold-500/15 p-2 text-gold-300 hover:bg-gold-500/30 transition"
+                                  className="rounded-full border border-gold-400/40 bg-gold-500/15 p-2 text-gold-300 hover:bg-gold-500/30 transition-all active:scale-[0.95]"
                                   title="Save Details"
                                 >
                                   <Save className="h-3.5 w-3.5" />
@@ -2130,7 +2130,7 @@ export function AdminDashboardClient({
                                   type="button"
                                   disabled={busy}
                                   onClick={() => handleDeleteNominee(nom.id)}
-                                  className="rounded-lg border border-white/[0.1] bg-[#171720] p-2 text-zinc-400 hover:border-rose-400/40 hover:text-rose-300 transition"
+                                  className="btn-glass rounded-full p-2 text-zinc-400 hover:border-rose-400/40 hover:text-rose-300"
                                   title="Delete"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
@@ -2151,7 +2151,7 @@ export function AdminDashboardClient({
                                   }))
                                 }
                                 placeholder="Optional admin eligibility note / disqualification reason..."
-                                className="h-7 flex-1 rounded border border-white/[0.08] bg-[#14141C] px-2.5 text-[11px] text-zinc-300 placeholder:text-zinc-600 focus:border-gold-400/50 focus:outline-none"
+                                className="input-apple h-7 flex-1 px-2.5 text-[11px]"
                               />
                               {noteDirty && (
                                 <button
@@ -2163,7 +2163,7 @@ export function AdminDashboardClient({
                                       nom.eligibility_status ?? "ELIGIBLE"
                                     )
                                   }
-                                  className="inline-flex items-center gap-1 rounded border border-gold-400/40 bg-gold-500/15 px-2.5 py-1 text-[10px] font-semibold text-gold-300 hover:bg-gold-500/25"
+                                  className="inline-flex items-center gap-1 rounded-full border border-gold-400/40 bg-gold-500/15 px-3 py-1 text-[10px] font-semibold text-gold-300 hover:bg-gold-500/25"
                                 >
                                   <Save className="h-2.5 w-2.5" />
                                   Save Note

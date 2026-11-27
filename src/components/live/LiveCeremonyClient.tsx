@@ -257,7 +257,7 @@ export function LiveCeremonyClient() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-obsidian text-slate-300 gap-3">
+      <div className="flex min-h-screen items-center justify-center bg-obsidian text-zinc-300 gap-3">
         <Loader2 className="h-6 w-6 animate-spin text-gold-300" />
         <span>Preparing MYWAV Ceremony Stage...</span>
       </div>
@@ -268,8 +268,8 @@ export function LiveCeremonyClient() {
   if (!current) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-obsidian text-center p-6 space-y-4">
-        <p className="text-slate-300">No award categories loaded.</p>
-        <Link href="/admin" className="btn-gold rounded-xl px-5 py-2.5 text-sm">
+        <p className="text-zinc-300">No award categories loaded.</p>
+        <Link href="/admin" className="btn-gold rounded-full px-6 py-2.5 text-sm">
           Back to Admin
         </Link>
       </div>
@@ -321,11 +321,11 @@ export function LiveCeremonyClient() {
 
       {/* Top Presenter HUD */}
       {!cleanMode ? (
-        <header className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-white/[0.09] bg-[#0B0B0F]/85 backdrop-blur-md">
+        <header className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-white/[0.08] bg-[#09090D]/75 backdrop-blur-xl backdrop-saturate-150">
           <div className="flex items-center gap-3">
             <Link
               href="/admin"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#14141C] px-3 py-1.5 text-xs text-zinc-300 hover:bg-[#1A1A24] hover:text-white transition"
+              className="btn-glass inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Admin
@@ -340,7 +340,7 @@ export function LiveCeremonyClient() {
                 <span className="font-display text-xs font-extrabold tracking-wider awards-shimmer-text">
                   MYWAV AWARDS 2026 · LIVE STAGE
                 </span>
-                <span className="text-[10px] uppercase tracking-[0.2em] text-zinc-400">
+                <span className="text-[10px] uppercase tracking-[0.18em] text-zinc-400">
                   Malaysian WAV Community
                 </span>
               </div>
@@ -354,7 +354,7 @@ export function LiveCeremonyClient() {
 
           {/* Quick Tier Filter + HUD Actions */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="hidden lg:flex items-center gap-1 rounded-lg border border-white/[0.09] bg-[#14141C] p-1">
+            <div className="hidden lg:flex items-center gap-0.5 rounded-full border border-white/[0.08] bg-white/[0.04] p-1">
               {(["ALL", "TIER_1", "TIER_2", "TIER_3"] as const).map((tf) => {
                 const label =
                   tf === "ALL" ? "All (24)" : TIER_META[tf].shortName;
@@ -376,9 +376,9 @@ export function LiveCeremonyClient() {
                       }
                     }}
                     className={cn(
-                      "rounded-md px-2.5 py-1 text-[11px] font-semibold transition",
+                      "rounded-full px-3 py-1 text-[11px] font-semibold transition-all active:scale-[0.98]",
                       active
-                        ? "bg-gold-500/20 text-gold-200"
+                        ? "bg-gold-500/20 text-gold-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
                         : "text-zinc-400 hover:text-white"
                     )}
                   >
@@ -396,10 +396,10 @@ export function LiveCeremonyClient() {
               type="button"
               onClick={() => setShowHostCue((prev) => !prev)}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs transition",
+                "inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs transition-all active:scale-[0.98]",
                 showHostCue
                   ? "border-gold-400/40 bg-gold-500/15 text-gold-200"
-                  : "border-white/[0.1] bg-[#14141C] text-zinc-300 hover:bg-[#1A1A24]"
+                  : "border-white/[0.1] bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]"
               )}
               title="Toggle Host Cue / MC Prompt (H)"
             >
@@ -410,7 +410,7 @@ export function LiveCeremonyClient() {
             <button
               type="button"
               onClick={() => setCleanMode(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#14141C] px-3 py-1.5 text-xs text-zinc-200 hover:bg-[#1A1A24] transition"
+              className="btn-glass inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs"
               title="Clean Broadcast View for Screen Share (C)"
             >
               <EyeOff className="h-3.5 w-3.5" />
@@ -420,7 +420,7 @@ export function LiveCeremonyClient() {
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#14141C] px-3 py-1.5 text-xs text-zinc-200 hover:bg-[#1A1A24] transition"
+              className="btn-glass inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs"
               title="Jump to Category (G)"
             >
               <List className="h-3.5 w-3.5" />
@@ -430,7 +430,7 @@ export function LiveCeremonyClient() {
             <button
               type="button"
               onClick={toggleMute}
-              className="rounded-lg border border-white/[0.1] bg-[#14141C] p-2 text-zinc-200 hover:bg-[#1A1A24] transition"
+              className="btn-glass rounded-full p-2"
               title="Mute / Unmute Audio (M)"
             >
               {muted ? (
@@ -443,7 +443,7 @@ export function LiveCeremonyClient() {
             <button
               type="button"
               onClick={toggleFullscreen}
-              className="rounded-lg border border-white/[0.1] bg-[#14141C] p-2 text-zinc-200 hover:bg-[#1A1A24] transition"
+              className="btn-glass rounded-full p-2"
               title="Fullscreen (F)"
             >
               {isFullscreen ? (
@@ -460,7 +460,7 @@ export function LiveCeremonyClient() {
           <button
             type="button"
             onClick={() => setCleanMode(false)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-black/80 px-3 py-1.5 text-xs text-zinc-200"
+            className="btn-glass inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs backdrop-blur-xl"
             title="Show Presenter Controls (C)"
           >
             <Eye className="h-3.5 w-3.5" />
@@ -544,7 +544,7 @@ export function LiveCeremonyClient() {
               </div>
 
               {current.nominees.length === 0 ? (
-                <p className="text-slate-400">
+                <p className="text-zinc-400">
                   No official finalists shortlisted for this category yet.
                 </p>
               ) : (
@@ -559,7 +559,7 @@ export function LiveCeremonyClient() {
                         initial={{ opacity: 0, y: 28, scale: 0.92 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         transition={{ delay: idx * 0.14, duration: 0.4 }}
-                        className="glass-card-gold relative overflow-hidden rounded-2xl p-5 flex flex-col items-center text-center space-y-3"
+                        className="glass-card-gold relative overflow-hidden rounded-3xl p-5 flex flex-col items-center text-center space-y-3"
                       >
                         <div className="pointer-events-none absolute inset-0 holo-sheen opacity-60" />
                         <span className="relative z-10 font-mono text-[10px] tracking-[0.2em] text-gold-300">
@@ -599,7 +599,7 @@ export function LiveCeremonyClient() {
                             {nom.display_name}
                           </div>
                           {nom.subtitle && (
-                            <div className="text-xs text-slate-400 truncate">
+                            <div className="text-xs text-zinc-400 truncate">
                               {nom.subtitle}
                             </div>
                           )}
@@ -645,7 +645,7 @@ export function LiveCeremonyClient() {
                 {current.category.name}
               </h2>
 
-              <p className="text-sm text-slate-400">
+              <p className="text-sm text-zinc-400">
                 Malaysian WAV Community · Phase 3 Ceremony Reveal
               </p>
             </motion.div>
@@ -670,7 +670,7 @@ export function LiveCeremonyClient() {
                 MYWAV AWARDS 2026 WINNER
               </div>
 
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-300">
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-zinc-300">
                 {current.category.name}
               </h2>
 
@@ -769,7 +769,7 @@ export function LiveCeremonyClient() {
                   </div>
                 </div>
               ) : (
-                <div className="glass-card rounded-3xl p-10 text-slate-400">
+                <div className="glass-card rounded-3xl p-10 text-zinc-400">
                   No winner data available for this category.
                 </div>
               )}
@@ -780,19 +780,19 @@ export function LiveCeremonyClient() {
 
       {/* Bottom Presenter Control Bar */}
       {!cleanMode && (
-        <footer className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-t border-white/[0.09] bg-[#0B0B0F]/85 backdrop-blur-md">
+        <footer className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-t border-white/[0.08] bg-[#09090D]/75 backdrop-blur-xl backdrop-saturate-150">
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={goBack}
               disabled={catIndex === 0 && stageStep === 0}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#14141C] px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-[#1A1A24] disabled:opacity-40 transition"
+              className="btn-glass inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold disabled:opacity-40"
             >
               <ArrowLeft className="h-4 w-4" />
               Previous
             </button>
 
-            <div className="hidden md:flex items-center gap-1 rounded-lg border border-white/[0.09] bg-[#14141C] p-1">
+            <div className="hidden md:flex items-center gap-0.5 rounded-full border border-white/[0.08] bg-white/[0.04] p-1">
               {[
                 { step: 0 as StageStep, label: "Intro" },
                 { step: 1 as StageStep, label: "Nominees" },
@@ -804,9 +804,9 @@ export function LiveCeremonyClient() {
                   type="button"
                   onClick={() => setStageStep(s.step)}
                   className={cn(
-                    "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition",
+                    "inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold transition-all active:scale-[0.98]",
                     stageStep === s.step
-                      ? "bg-gold-500/20 text-gold-200"
+                      ? "bg-gold-500/20 text-gold-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
                       : "text-zinc-400 hover:text-white"
                   )}
                 >
@@ -818,23 +818,23 @@ export function LiveCeremonyClient() {
           </div>
 
           <div className="hidden xl:flex items-center gap-2 text-[11px] text-zinc-400">
-            <kbd className="rounded border border-white/10 bg-[#171720] px-1.5 py-0.5 text-zinc-200">
+            <kbd className="rounded-lg border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-zinc-200">
               Space / →
             </kbd>
             <span>Next</span>
-            <kbd className="rounded border border-white/10 bg-[#171720] px-1.5 py-0.5 text-zinc-200">
+            <kbd className="rounded-lg border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-zinc-200">
               H
             </kbd>
             <span>MC Cue</span>
-            <kbd className="rounded border border-white/10 bg-[#171720] px-1.5 py-0.5 text-zinc-200">
+            <kbd className="rounded-lg border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-zinc-200">
               C
             </kbd>
             <span>Clean</span>
-            <kbd className="rounded border border-white/10 bg-[#171720] px-1.5 py-0.5 text-zinc-200">
+            <kbd className="rounded-lg border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-zinc-200">
               F
             </kbd>
             <span>Fullscreen</span>
-            <kbd className="rounded border border-white/10 bg-[#171720] px-1.5 py-0.5 text-zinc-200">
+            <kbd className="rounded-lg border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-zinc-200">
               M
             </kbd>
             <span>Mute</span>
@@ -844,7 +844,7 @@ export function LiveCeremonyClient() {
             type="button"
             onClick={goForward}
             disabled={catIndex === items.length - 1 && stageStep === 3}
-            className="btn-gold inline-flex items-center gap-2 rounded-lg px-5 py-2 text-xs sm:text-sm"
+            className="btn-gold inline-flex items-center gap-2 rounded-full px-6 py-2 text-xs sm:text-sm"
           >
             <span>
               {stageStep === 2
@@ -860,8 +860,8 @@ export function LiveCeremonyClient() {
 
       {/* Category Jump & Tier Filter Drawer */}
       {drawerOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-[#111118] border-l border-white/[0.1] p-5 overflow-y-auto space-y-4">
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-xl">
+          <div className="w-full max-w-md bg-[#101016]/95 backdrop-blur-2xl border-l border-white/[0.1] rounded-l-3xl p-5 overflow-y-auto space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
               <div>
                 <h3 className="font-display text-base font-bold text-white">
@@ -874,7 +874,7 @@ export function LiveCeremonyClient() {
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
-                className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+                className="btn-glass rounded-full p-1.5"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -887,10 +887,10 @@ export function LiveCeremonyClient() {
                   type="button"
                   onClick={() => setTierFilter(tf)}
                   className={cn(
-                    "rounded-lg border px-2.5 py-1 text-xs font-semibold transition",
+                    "rounded-full border px-3 py-1 text-xs font-semibold transition-all active:scale-[0.98]",
                     tierFilter === tf
                       ? "border-gold-400/60 bg-gold-500/20 text-gold-200"
-                      : "border-white/[0.1] bg-[#171720] text-zinc-300"
+                      : "border-white/[0.1] bg-white/[0.04] text-zinc-300"
                   )}
                 >
                   {tf === "ALL" ? "All" : TIER_META[tf].shortName}
@@ -901,7 +901,7 @@ export function LiveCeremonyClient() {
             <button
               type="button"
               onClick={copyAllRevealedRecap}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-gold-400/40 bg-gold-500/15 px-3.5 py-2.5 text-xs font-bold text-gold-200 hover:bg-gold-500/25 transition"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-full border border-gold-400/40 bg-gold-500/15 px-4 py-2.5 text-xs font-bold text-gold-200 hover:bg-gold-500/25 transition-all active:scale-[0.98]"
             >
               {copiedId === "all" ? (
                 <>

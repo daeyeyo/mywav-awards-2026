@@ -72,7 +72,7 @@ export function CountdownClock({
   return (
     <div className="flex flex-col gap-2">
       {label && (
-        <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-400">
+        <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-400">
           {label}
         </span>
       )}
@@ -85,7 +85,7 @@ export function CountdownClock({
         ].map((item) => (
           <div
             key={item.unit}
-            className="flex flex-col items-center rounded-lg border border-white/[0.09] bg-[#171720] px-2.5 py-2 min-w-[52px]"
+            className="flex flex-col items-center rounded-2xl border border-white/[0.08] bg-white/[0.04] px-2.5 py-2.5 min-w-[52px] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
           >
             <span className="text-base sm:text-lg font-bold text-gold-300 leading-none tabular-nums">
               {item.val}

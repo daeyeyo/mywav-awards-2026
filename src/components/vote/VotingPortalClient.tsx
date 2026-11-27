@@ -252,14 +252,14 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
     const isCeremony = effectivePhase === "PHASE_5_CEREMONY";
     return (
       <div className="mx-auto max-w-2xl px-4 py-16">
-        <div className="glass-card-gold rounded-2xl p-8 text-center space-y-5">
+        <div className="glass-card-gold rounded-3xl p-8 sm:p-10 text-center space-y-5">
           {isCeremony ? (
             <Lock className="mx-auto h-10 w-10 text-gold-300" />
           ) : (
             <Clock className="mx-auto h-10 w-10 text-amber-300" />
           )}
 
-          <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/35 bg-amber-500/12 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.18em] text-amber-200">
+          <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/35 bg-amber-500/12 px-3.5 py-1 text-[11px] font-bold uppercase tracking-[0.16em] text-amber-200">
             {isCeremony
               ? "Voting Closed · Ceremony Phase"
               : "Nomination Review · Voting Coming Soon"}
@@ -280,7 +280,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
           </p>
 
           {!isCeremony && (
-            <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0F]/75 p-4 text-left text-xs text-zinc-300 space-y-1.5">
+            <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4 text-left text-xs text-zinc-300 space-y-1.5">
               <div className="font-semibold text-gold-300">
                 When Voting Deploys:
               </div>
@@ -305,7 +305,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
             {effectivePhase === "PHASE_1_NOMINATION" && (
               <Link
                 href="/nominate"
-                className="btn-gold inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs sm:text-sm"
+                className="btn-gold inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-xs sm:text-sm"
               >
                 <Award className="h-4 w-4" />
                 Go to Nominations
@@ -314,7 +314,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
             {session.isAdmin && !isCeremony && (
               <Link
                 href="/admin"
-                className="inline-flex items-center gap-2 rounded-xl border border-gold-400/40 bg-gold-500/15 px-5 py-2.5 text-xs sm:text-sm font-semibold text-gold-200 hover:bg-gold-500/25 transition"
+                className="inline-flex items-center gap-2 rounded-full border border-gold-400/40 bg-gold-500/15 px-6 py-2.5 text-xs sm:text-sm font-semibold text-gold-200 hover:bg-gold-500/25 transition-all active:scale-[0.98]"
               >
                 <ShieldCheck className="h-4 w-4" />
                 Review &amp; Deploy in Admin
@@ -323,7 +323,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
             {isCeremony && (
               <Link
                 href="/ceremony"
-                className="btn-gold inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs sm:text-sm"
+                className="btn-gold inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-xs sm:text-sm"
               >
                 Enter Ceremony Hub
               </Link>
@@ -350,7 +350,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
   }, 0);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:py-10 pb-32 space-y-6">
+    <div className="mx-auto max-w-[1380px] px-4 py-8 sm:py-10 pb-40 lg:pb-32 space-y-6">
       {/* Gold Stamp Confirmation Overlay */}
       <AnimatePresence>
         {stampOverlay && (
@@ -358,13 +358,13 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xl"
           >
             <motion.div
               initial={{ scale: 2.2, rotate: -18, opacity: 0 }}
               animate={{ scale: 1, rotate: -6, opacity: 1 }}
               transition={{ type: "spring", stiffness: 260, damping: 18 }}
-              className="rounded-2xl border-4 border-gold-300 bg-[#0B0B0F]/95 px-10 py-8 text-center shadow-[0_0_80px_rgba(212,175,55,0.65)]"
+              className="rounded-3xl border-4 border-gold-300 bg-[#0B0B10]/95 px-10 py-8 text-center shadow-[0_0_80px_rgba(212,175,55,0.65)]"
             >
               <Stamp className="mx-auto h-14 w-14 text-gold-300" />
               <div className="mt-3 font-display text-3xl font-extrabold tracking-widest text-gold-300">
@@ -379,7 +379,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
       </AnimatePresence>
 
       {/* Voting Page Sub-Header */}
-      <div className="glass-card-gold rounded-2xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+      <div className="glass-card-gold rounded-3xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-3">
             <img
@@ -388,12 +388,12 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
               className="h-7 sm:h-8 w-auto object-contain opacity-95"
             />
             {isBlind ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-fuchsia-400/35 bg-fuchsia-500/12 px-3 py-0.5 text-[11px] font-bold uppercase tracking-[0.18em] text-fuchsia-300">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-fuchsia-400/35 bg-fuchsia-500/12 px-3 py-0.5 text-[11px] font-bold uppercase tracking-[0.16em] text-fuchsia-300">
                 <EyeOff className="h-3.5 w-3.5" />
                 Phase 2 · Voting (Blind Finale)
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/35 bg-gold-500/12 px-3 py-0.5 text-[11px] font-bold uppercase tracking-[0.18em] text-gold-300">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/35 bg-gold-500/12 px-3 py-0.5 text-[11px] font-bold uppercase tracking-[0.16em] text-gold-300">
                 <Vote className="h-3.5 w-3.5" />
                 Phase 2 · Official Voting Live
               </span>
@@ -415,7 +415,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-          <div className="rounded-xl border border-white/[0.1] bg-[#0B0B0F]/80 px-4 py-3.5 space-y-1.5 min-w-[215px]">
+          <div className="rounded-2xl border border-white/[0.1] bg-white/[0.04] px-4 py-3.5 space-y-1.5 min-w-[215px]">
             <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
               <Clock className="h-3.5 w-3.5 text-gold-300" />
               Daily Reset (00:00 MYT)
@@ -430,7 +430,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
             <button
               type="button"
               onClick={() => setReceiptOpen(true)}
-              className="btn-gold inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3.5 text-xs sm:text-sm"
+              className="btn-gold inline-flex items-center justify-center gap-2 rounded-full px-5 py-3.5 text-xs sm:text-sm"
             >
               <Ticket className="h-4 w-4" />
               View Today&apos;s Receipt
@@ -441,9 +441,9 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
 
       {/* Daily Vote Ticket Check-In Banner */}
       {!hasClaimedTicket && !alreadyVotedToday ? (
-        <div className="rounded-2xl border border-gold-400/45 bg-gradient-to-r from-gold-500/15 via-[#171722] to-[#12121A] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_12px_35px_rgba(212,175,55,0.12)]">
+        <div className="rounded-2xl border border-gold-400/40 bg-gradient-to-r from-gold-500/14 via-white/[0.04] to-white/[0.02] backdrop-blur-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[inset_0_1px_0_rgba(245,223,150,0.16),0_12px_35px_rgba(212,175,55,0.1)]">
           <div className="flex items-start gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-gold-400/45 bg-gold-500/15 text-gold-300 shrink-0">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-gold-400/45 bg-gold-500/15 text-gold-300 shrink-0">
               <Ticket className="h-5 w-5" />
             </div>
             <div className="space-y-1">
@@ -451,7 +451,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                 <span className="font-display text-base sm:text-lg font-bold text-white">
                   Step 1 · Claim Today&apos;s Daily Vote Ticket
                 </span>
-                <span className="rounded-full border border-gold-400/35 bg-gold-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold text-gold-200">
+                <span className="rounded-full border border-gold-400/35 bg-gold-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-gold-200">
                   {todayMyt} · MYT
                 </span>
               </div>
@@ -468,7 +468,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
             type="button"
             disabled={claimingTicket}
             onClick={handleClaimTicket}
-            className="btn-gold inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-xs sm:text-sm shrink-0"
+            className="btn-gold inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-xs sm:text-sm shrink-0"
           >
             {claimingTicket ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -479,13 +479,13 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
           </button>
         </div>
       ) : alreadyVotedToday ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-3.5 text-xs sm:text-sm text-emerald-200">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-3.5 text-xs sm:text-sm text-emerald-200">
           <div className="flex items-center gap-2.5">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
             <span>
               Daily Vote Ticket{" "}
               {todayTicket?.ticket_code && (
-                <code className="rounded bg-black/35 px-1.5 py-0.5 font-mono text-xs text-gold-200">
+                <code className="rounded-lg bg-black/35 px-2 py-0.5 font-mono text-xs text-gold-200">
                   {todayTicket.ticket_code}
                 </code>
               )}{" "}
@@ -504,12 +504,12 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
           )}
         </div>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold-400/35 bg-gold-500/10 px-4 py-3.5 text-xs sm:text-sm text-gold-100">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gold-400/35 bg-gold-500/10 px-4 py-3.5 text-xs sm:text-sm text-gold-100">
           <div className="flex items-center gap-2.5">
             <Ticket className="h-4 w-4 text-gold-300 shrink-0" />
             <span>
               Daily Vote Ticket Active:{" "}
-              <code className="rounded bg-black/40 px-2 py-0.5 font-mono text-xs font-bold text-gold-300">
+              <code className="rounded-lg bg-black/40 px-2 py-0.5 font-mono text-xs font-bold text-gold-300">
                 {todayTicket?.ticket_code}
               </code>{" "}
               · Pick <strong className="text-white">1 out of 5</strong>{" "}
@@ -523,15 +523,15 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
       )}
 
       {errorMsg && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-rose-400/40 bg-rose-500/10 px-4 py-3 text-xs sm:text-sm text-rose-200">
+        <div className="flex items-center gap-2.5 rounded-2xl border border-rose-400/40 bg-rose-500/10 px-4 py-3 text-xs sm:text-sm text-rose-200">
           <AlertCircle className="h-4 w-4 shrink-0 text-rose-300" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* Tier & Ballot Progress Toolbar */}
-      <div className="panel-toolbar flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl p-2">
-        <div className="flex flex-wrap items-center gap-1.5">
+      {/* Apple / HyperOS Segmented Tier & Ballot Progress Toolbar */}
+      <div className="segmented-track flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl p-2">
+        <div className="flex flex-wrap items-center gap-1">
           {[
             { key: "ALL" as const, label: `All (${categories.length})` },
             { key: "TIER_1" as const, label: "Special" },
@@ -543,9 +543,9 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
               type="button"
               onClick={() => setTierFilter(tab.key)}
               className={cn(
-                "h-8 rounded-lg px-3 text-xs font-medium transition focus-ring",
+                "h-8 rounded-full px-3.5 text-xs font-medium transition-all duration-200 active:scale-[0.98] focus-ring",
                 tierFilter === tab.key
-                  ? "border border-gold-400/50 bg-gold-500/15 text-gold-200"
+                  ? "border border-gold-400/45 bg-gold-500/20 text-gold-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
                   : "border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
               )}
             >
@@ -555,14 +555,14 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
 
           {!alreadyVotedToday && (
             <>
-              <div className="hidden sm:block h-4 w-px bg-white/[0.1] mx-1" />
+              <div className="hidden sm:block h-4 w-px bg-white/[0.1] mx-1.5" />
               <button
                 type="button"
                 onClick={() => setUnvotedOnly((prev) => !prev)}
                 className={cn(
-                  "h-8 rounded-lg px-3 text-xs font-medium transition focus-ring",
+                  "h-8 rounded-full px-3.5 text-xs font-medium transition-all duration-200 active:scale-[0.98] focus-ring",
                   unvotedOnly
-                    ? "border border-white/[0.16] bg-[#222230] text-white"
+                    ? "border border-white/[0.14] bg-white/[0.12] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
                     : "border border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
                 )}
               >
@@ -572,7 +572,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
           )}
         </div>
 
-        <div className="flex items-center gap-3 px-2 font-mono text-xs tabular-nums text-zinc-400">
+        <div className="flex items-center gap-3 px-3 font-mono text-xs tabular-nums text-zinc-400">
           <span>
             <strong className="text-gold-300">{selectedCount}</strong> /{" "}
             {categories.length} selected
@@ -582,7 +582,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
 
       {/* Categories & Approved Top 5 Nominee Cards Grouped by Tier */}
       {totalRenderedCats === 0 ? (
-        <div className="panel-card rounded-xl p-10 text-center space-y-3">
+        <div className="panel-card rounded-2xl p-10 text-center space-y-3">
           <p className="text-sm text-zinc-300">
             All visible categories already have a selection!
           </p>
@@ -592,7 +592,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
               setTierFilter("ALL");
               setUnvotedOnly(false);
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#171720] px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-[#1E1E2A] transition focus-ring"
+            className="btn-glass inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold focus-ring"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Show All Categories
@@ -634,8 +634,8 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                       <div
                         key={cat.id}
                         className={cn(
-                          "panel-card rounded-2xl p-4 sm:p-5 space-y-4",
-                          selectedId && "border-gold-400/30"
+                          "panel-card rounded-3xl p-4 sm:p-6 space-y-4",
+                          selectedId && "border-gold-400/35"
                         )}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-3.5">
@@ -644,16 +644,16 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                               <span className="font-mono text-xs font-bold tabular-nums text-gold-300">
                                 #{String(cat.sort_order).padStart(2, "0")}
                               </span>
-                              <span className="rounded border border-white/[0.08] bg-[#171720] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-400">
+                              <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-400">
                                 {cat.category_type}
                               </span>
                               {catNominees.length > 0 && (
-                                <span className="rounded border border-white/[0.08] bg-[#171720] px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                                <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] tabular-nums text-zinc-300">
                                   Pick 1 of {catNominees.length}
                                 </span>
                               )}
                             </div>
-                            <h2 className="font-display text-lg sm:text-xl font-bold text-white mt-1">
+                            <h2 className="font-display text-lg sm:text-xl font-bold text-white mt-1.5">
                               {cat.name}
                             </h2>
                             <p className="text-xs text-zinc-400">
@@ -670,7 +670,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                         </div>
 
                         {catNominees.length === 0 ? (
-                          <div className="rounded-xl border border-dashed border-white/[0.12] py-8 text-center text-xs text-zinc-500">
+                          <div className="rounded-2xl border border-dashed border-white/[0.12] py-8 text-center text-xs text-zinc-500">
                             No admin-approved finalists published for this category yet.
                           </div>
                         ) : (
@@ -698,14 +698,14 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
         </div>
       )}
 
-      {/* Sticky Bottom Ballot Action Dock */}
+      {/* Sticky Floating Frosted Bottom Ballot Dock (clears mobile bottom tab bar cleanly) */}
       {!alreadyVotedToday && (
-        <div className="fixed bottom-4 left-1/2 z-40 w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2">
-          <div className="rounded-2xl border border-gold-400/35 bg-[#14141C]/95 backdrop-blur-md px-4 sm:px-5 py-3 flex items-center justify-between gap-4 shadow-[0_20px_50px_rgba(0,0,0,0.75)]">
+        <div className="fixed bottom-20 lg:bottom-5 left-1/2 z-40 w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2">
+          <div className="rounded-2xl lg:rounded-full border border-gold-400/35 bg-[#12121A]/88 backdrop-blur-2xl backdrop-saturate-150 px-4 sm:px-5 py-3 flex items-center justify-between gap-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_20px_50px_rgba(0,0,0,0.75)]">
             {!hasClaimedTicket ? (
               <>
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-300 shrink-0">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl lg:rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 shrink-0">
                     <Ticket className="h-5 w-5" />
                   </div>
                   <div className="min-w-0">
@@ -721,7 +721,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                   type="button"
                   disabled={claimingTicket}
                   onClick={handleClaimTicket}
-                  className="btn-gold inline-flex items-center gap-2 rounded-xl px-5 sm:px-6 py-2.5 sm:py-3 text-xs sm:text-sm shrink-0"
+                  className="btn-gold inline-flex items-center gap-2 rounded-full px-5 sm:px-6 py-2.5 sm:py-3 text-xs sm:text-sm shrink-0"
                 >
                   {claimingTicket ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -734,7 +734,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
             ) : (
               <>
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gold-500/15 border border-gold-400/40 font-mono text-sm font-extrabold tabular-nums text-gold-300 shrink-0">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl lg:rounded-full bg-gold-500/15 border border-gold-400/40 font-mono text-sm font-extrabold tabular-nums text-gold-300 shrink-0">
                     {selectedCount}
                   </div>
                   <div className="min-w-0">
@@ -751,7 +751,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                   type="button"
                   disabled={!canVoteNow || submitting || selectedCount === 0}
                   onClick={handleCastBallot}
-                  className="btn-gold inline-flex items-center gap-2 rounded-xl px-5 sm:px-6 py-2.5 sm:py-3 text-xs sm:text-sm shrink-0"
+                  className="btn-gold inline-flex items-center gap-2 rounded-full px-5 sm:px-6 py-2.5 sm:py-3 text-xs sm:text-sm shrink-0"
                 >
                   {submitting ? (
                     <Loader2 className="h-4 w-4 animate-spin" />

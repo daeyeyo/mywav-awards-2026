@@ -59,13 +59,13 @@ export function DuoSearchSelect({
 
       {member1 && member2 && (
         isDuplicatePair ? (
-          <div className="inline-flex items-center gap-2 rounded-lg border border-rose-400/35 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-200">
+          <div className="inline-flex items-center gap-2 rounded-full border border-rose-400/35 bg-rose-500/10 px-3.5 py-1.5 text-xs text-rose-200">
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />
             <span>You already nominated this duo pair in this category.</span>
           </div>
         ) : (
-          <div className="inline-flex items-center gap-2 rounded-lg border border-fuchsia-400/30 bg-fuchsia-500/10 px-3 py-1.5 text-xs text-fuchsia-200">
-            <Users className="h-3.5 w-3.5" />
+          <div className="inline-flex items-center gap-2 rounded-full border border-fuchsia-400/30 bg-fuchsia-500/10 px-3.5 py-1.5 text-xs text-fuchsia-200">
+            <Users className="h-3.5 w-3.5 shrink-0" />
             <span>
               Pair normalized automatically:{" "}
               <strong>

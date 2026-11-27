@@ -9,10 +9,10 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        obsidian: "#0B0B0F",
+        obsidian: "#09090D",
         surface: "#121218",
-        "surface-elevated": "#171720",
-        "surface-muted": "#1A1A24",
+        "surface-elevated": "#181822",
+        "surface-muted": "#1E1E2A",
         gold: {
           300: "#F5DF96",
           400: "#E5C358",

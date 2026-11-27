@@ -356,9 +356,9 @@ export function NominationPortalClient({
   );
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:py-10 space-y-6">
+    <div className="mx-auto max-w-[1380px] px-4 py-8 sm:py-10 space-y-6">
       {/* Page Sub-Header Band */}
-      <div className="glass-card-gold rounded-2xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+      <div className="glass-card-gold rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-3">
             <img
@@ -366,7 +366,7 @@ export function NominationPortalClient({
               alt="WAV Malaysia"
               className="h-7 sm:h-8 w-auto object-contain opacity-95"
             />
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/35 bg-gold-500/12 px-3 py-0.5 text-[11px] font-bold uppercase tracking-[0.18em] text-gold-300">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/35 bg-gold-500/12 px-3 py-0.5 text-[11px] font-bold uppercase tracking-[0.16em] text-gold-300">
               <Award className="h-3.5 w-3.5" />
               Phase 1 · Nominates
             </span>
@@ -388,7 +388,7 @@ export function NominationPortalClient({
         </div>
 
         {/* Crisp Progress Telemetry Box */}
-        <div className="rounded-xl border border-gold-400/30 bg-[#0B0B0F]/80 px-5 py-4 min-w-[235px] space-y-2 shrink-0">
+        <div className="rounded-2xl border border-gold-400/30 bg-white/[0.04] px-5 py-4 min-w-[235px] space-y-2 shrink-0">
           <div className="flex items-baseline justify-between gap-3">
             <span className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
               Progress
@@ -418,7 +418,7 @@ export function NominationPortalClient({
       </div>
 
       {!isPhase1 && (
-        <div className="flex items-center gap-3 rounded-xl border border-amber-400/35 bg-amber-500/10 px-4 py-3.5 text-xs sm:text-sm text-amber-200">
+        <div className="flex items-center gap-3 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3.5 text-xs sm:text-sm text-amber-200">
           <Lock className="h-4 w-4 shrink-0" />
           <span>
             Phase 1 nominations are closed. Admins are reviewing nominee
@@ -428,9 +428,9 @@ export function NominationPortalClient({
         </div>
       )}
 
-      {/* Apollo-inspired Filter Toolbar */}
-      <div className="panel-toolbar flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 rounded-xl p-2">
-        <div className="flex flex-wrap items-center gap-1.5">
+      {/* Apple / HyperOS Segmented Filter Toolbar */}
+      <div className="segmented-track flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 rounded-2xl p-2">
+        <div className="flex flex-wrap items-center gap-1">
           {[
             { key: "ALL", label: `All (${categories.length})` },
             { key: "TIER_1", label: "Special" },
@@ -442,9 +442,9 @@ export function NominationPortalClient({
               type="button"
               onClick={() => setActiveTier(tab.key as CategoryTier | "ALL")}
               className={cn(
-                "h-8 rounded-lg px-3 text-xs font-medium transition focus-ring",
+                "h-8 rounded-full px-3.5 text-xs font-medium transition-all duration-200 active:scale-[0.98] focus-ring",
                 activeTier === tab.key
-                  ? "border border-gold-400/50 bg-gold-500/15 text-gold-200"
+                  ? "border border-gold-400/45 bg-gold-500/20 text-gold-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
                   : "border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
               )}
             >
@@ -452,7 +452,7 @@ export function NominationPortalClient({
             </button>
           ))}
 
-          <div className="hidden sm:block h-4 w-px bg-white/[0.1] mx-1" />
+          <div className="hidden sm:block h-4 w-px bg-white/[0.1] mx-1.5" />
 
           {(
             [
@@ -466,9 +466,9 @@ export function NominationPortalClient({
               type="button"
               onClick={() => setStatusFilter(st.key)}
               className={cn(
-                "h-8 rounded-lg px-2.5 text-[11px] font-semibold transition focus-ring",
+                "h-8 rounded-full px-3 text-[11px] font-semibold transition-all duration-200 active:scale-[0.98] focus-ring",
                 statusFilter === st.key
-                  ? "border border-white/[0.14] bg-[#222230] text-white"
+                  ? "border border-white/[0.14] bg-white/[0.12] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
                   : "border border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
               )}
             >
@@ -477,21 +477,21 @@ export function NominationPortalClient({
           ))}
         </div>
 
-        <div className="relative w-full lg:w-60">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+        <div className="relative w-full lg:w-64">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter categories..."
-            className="h-8 w-full rounded-lg border border-white/[0.1] bg-[#0B0B0F] pl-8 pr-7 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-gold-400/60 focus:outline-none focus:ring-1 focus:ring-gold-400/40"
+            className="h-8 w-full rounded-full border border-white/[0.09] bg-white/[0.04] pl-8 pr-7 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-gold-400/60 focus:bg-white/[0.06] focus:outline-none focus:ring-2 focus:ring-gold-400/20 transition-all"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery("")}
               aria-label="Clear search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -505,7 +505,7 @@ export function NominationPortalClient({
           <span>Loading your nominations...</span>
         </div>
       ) : visibleCategories.length === 0 ? (
-        <div className="panel-card rounded-xl p-10 text-center space-y-3">
+        <div className="panel-card rounded-2xl p-10 text-center space-y-3">
           <p className="text-sm text-zinc-300">
             No categories match your current filter.
           </p>
@@ -516,7 +516,7 @@ export function NominationPortalClient({
               setStatusFilter("ALL");
               setSearchQuery("");
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#171720] px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-[#1E1E2A] transition focus-ring"
+            className="btn-glass inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold focus-ring"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Reset Filters
@@ -547,7 +547,7 @@ export function NominationPortalClient({
               <div
                 key={cat.id}
                 className={cn(
-                  "panel-card rounded-xl p-5 flex flex-col justify-between gap-4 transition",
+                  "panel-card rounded-2xl p-5 flex flex-col justify-between gap-4 transition-all duration-200",
                   slotsFull
                     ? "border-emerald-400/35"
                     : savedList.length > 0
@@ -602,7 +602,7 @@ export function NominationPortalClient({
 
                   {/* Existing Saved Nominations List */}
                   {savedList.length > 0 && (
-                    <div className="divide-y divide-white/[0.06] overflow-hidden rounded-lg border border-white/[0.08] bg-[#0E0E14]">
+                    <div className="divide-y divide-white/[0.06] overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025]">
                       {savedList.map((nom, idx) => {
                         const nomBusy = busyNomId === nom.id;
                         const reasonDraft = reasonEdits[nom.id] ?? "";
@@ -610,7 +610,7 @@ export function NominationPortalClient({
                           reasonDraft.trim() !== (nom.reason ?? "").trim();
 
                         return (
-                          <div key={nom.id} className="p-3 space-y-2">
+                          <div key={nom.id} className="p-3.5 space-y-2.5">
                             <div className="flex items-center justify-between gap-2.5">
                               <div className="flex items-center gap-2.5 min-w-0">
                                 <span className="font-mono text-[11px] font-bold tabular-nums text-gold-300 shrink-0">
@@ -696,7 +696,7 @@ export function NominationPortalClient({
                                   type="button"
                                   disabled={nomBusy}
                                   onClick={() => handleRemoveNomination(nom)}
-                                  className="rounded-lg border border-white/[0.09] bg-[#171720] p-1.5 text-zinc-400 hover:border-rose-400/40 hover:text-rose-300 transition shrink-0 focus-ring"
+                                  className="rounded-full border border-white/[0.09] bg-white/[0.04] p-1.5 text-zinc-400 hover:border-rose-400/40 hover:text-rose-300 transition shrink-0 focus-ring"
                                   title="Remove nomination"
                                 >
                                   {nomBusy ? (
@@ -722,14 +722,14 @@ export function NominationPortalClient({
                                   }))
                                 }
                                 placeholder="Optional reason / iconic moment..."
-                                className="flex-1 rounded-lg border border-white/[0.09] bg-[#14141C] px-2.5 py-1.5 text-[11px] text-zinc-200 placeholder:text-zinc-500 focus:border-gold-400/50 focus:outline-none disabled:opacity-60"
+                                className="input-apple flex-1 px-3 py-1.5 text-[11px] disabled:opacity-60"
                               />
                               {isPhase1 && reasonDirty && (
                                 <button
                                   type="button"
                                   disabled={nomBusy}
                                   onClick={() => handleSaveReason(nom)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-gold-400/40 bg-gold-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-gold-300 hover:bg-gold-500/25 transition shrink-0 focus-ring"
+                                  className="inline-flex items-center gap-1 rounded-full border border-gold-400/40 bg-gold-500/15 px-3 py-1.5 text-[11px] font-semibold text-gold-300 hover:bg-gold-500/25 transition shrink-0 focus-ring"
                                 >
                                   <Save className="h-3 w-3" />
                                   Save
@@ -744,7 +744,7 @@ export function NominationPortalClient({
 
                   {/* Add Nomination Form (when Phase 1 is open & slots remain) */}
                   {isPhase1 && !slotsFull && (
-                    <div className="rounded-lg border border-white/[0.08] bg-[#16161F]/70 p-3.5 space-y-3">
+                    <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4 space-y-3">
                       <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                         <span>
                           Add Pick #{savedList.length + 1} of {maxSlots} · 1 count
@@ -805,7 +805,7 @@ export function NominationPortalClient({
                           updateDraft(cat.id, { reason: e.target.value })
                         }
                         placeholder="Optional reason / iconic moment context..."
-                        className="h-9 w-full rounded-lg border border-white/[0.1] bg-[#0E0E14] px-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-gold-400/50 focus:outline-none focus:ring-1 focus:ring-gold-400/30 disabled:opacity-50"
+                        className="input-apple h-9 w-full px-3 text-xs"
                       />
 
                       <div className="flex justify-end">
@@ -813,7 +813,7 @@ export function NominationPortalClient({
                           type="button"
                           disabled={isAdding}
                           onClick={() => handleAddNomination(cat)}
-                          className="btn-gold inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs"
+                          className="btn-gold inline-flex items-center gap-1.5 rounded-full px-4.5 py-2 text-xs"
                         >
                           {isAdding ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -827,7 +827,7 @@ export function NominationPortalClient({
                   )}
 
                   {isPhase1 && slotsFull && (
-                    <div className="rounded-lg border border-emerald-400/25 bg-emerald-500/[0.07] px-3.5 py-2 text-[11px] text-emerald-200/90">
+                    <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/[0.07] px-3.5 py-2.5 text-[11px] text-emerald-200/90">
                       All {maxSlots}/{maxSlots} equal-weight slots filled —
                       remove a pick above anytime before Phase 1 closes to swap.
                     </div>

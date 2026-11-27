@@ -109,7 +109,7 @@ export function MemberSearchSelect({
 
   if (value) {
     return (
-      <div className="flex items-center justify-between gap-3 rounded-lg border border-gold-400/40 bg-gold-500/10 px-3 py-2">
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-gold-400/35 bg-gold-500/10 px-3.5 py-2.5">
         <div className="flex items-center gap-3 min-w-0">
           <MemberAvatar
             src={value.avatar_url}
@@ -140,7 +140,7 @@ export function MemberSearchSelect({
               onSelect(null);
               setQuery("");
             }}
-            className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white transition focus-ring"
+            className="rounded-full p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white transition focus-ring"
             title="Change member"
           >
             <X className="h-4 w-4" />
@@ -164,7 +164,7 @@ export function MemberSearchSelect({
             if (!open) setOpen(true);
           }}
           placeholder={placeholder}
-          className="h-10 w-full rounded-lg border border-white/[0.11] bg-[#0E0E14] pl-9 pr-9 text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:border-gold-400/60 focus:outline-none focus:ring-2 focus:ring-gold-400/20 disabled:opacity-50"
+          className="input-apple h-10 w-full pl-9 pr-9 text-xs sm:text-sm"
         />
         {isFetching && open && (
           <Loader2 className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-gold-300" />
@@ -172,7 +172,7 @@ export function MemberSearchSelect({
       </div>
 
       {open && !disabled && (
-        <div className="absolute left-0 right-0 z-30 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-white/[0.12] bg-[#171720] p-1.5 shadow-2xl">
+        <div className="absolute left-0 right-0 z-30 mt-1.5 max-h-64 overflow-y-auto rounded-2xl border border-white/[0.12] bg-[#16161E]/95 backdrop-blur-xl p-1.5 shadow-2xl">
           {visibleResults.length > 0 ? (
             visibleResults.map((member) => (
               <button

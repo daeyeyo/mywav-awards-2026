@@ -35,7 +35,7 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
 
-  // Hide global header on /live presenter stage for clean 16:9 Discord screen-share
+  // Hide global header & mobile dock on /live presenter stage for clean 16:9 Discord screen-share
   if (pathname?.startsWith("/live")) {
     return null;
   }
@@ -98,36 +98,57 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
       : []),
   ];
 
+  // Mobile/Tablet bottom dock keeps 4-5 primary tabs cleanly spaced
+  const bottomTabItems = isAdmin
+    ? [
+        { href: "/", label: "Overview", icon: Compass },
+        { href: "/nominate", label: "Nominate", icon: Award },
+        { href: "/vote", label: "Vote", icon: Vote },
+        { href: "/ceremony", label: "Ceremony", icon: Trophy },
+        { href: "/admin", label: "Admin", icon: ShieldCheck },
+      ]
+    : [
+        { href: "/", label: "Overview", icon: Compass },
+        { href: "/nominate", label: "Nominate", icon: Award },
+        { href: "/vote", label: "Vote", icon: Vote },
+        { href: "/ceremony", label: "Ceremony", icon: Trophy },
+      ];
+
   const rawAvatar =
     session?.member?.avatar_url ?? session?.authProfile?.avatar_url ?? null;
   const displayName =
     session?.member?.display_name ??
     session?.authProfile?.display_name ??
     "WAV Member";
+  const roleLabel = isAdmin
+    ? "Admin"
+    : isVerifiedMember
+      ? "Verified"
+      : "Guest";
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#0B0B0F]/95 md:bg-[#0B0B0F]/85 md:backdrop-blur-md">
-      {/* Optional Announcement Strip */}
-      {settings?.announcement_banner && (
-        <div className="border-b border-gold-400/20 bg-gold-500/[0.07]">
-          <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 px-4 py-1.5 text-xs text-gold-200">
-            <Megaphone className="h-3.5 w-3.5 shrink-0 text-gold-300" />
-            <span className="truncate font-medium">
-              {settings.announcement_banner}
-            </span>
+    <>
+      <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#09090D]/75 backdrop-blur-xl backdrop-saturate-150">
+        {/* Optional Announcement Strip */}
+        {settings?.announcement_banner && (
+          <div className="border-b border-gold-400/15 bg-gold-500/[0.06]">
+            <div className="mx-auto flex max-w-[1380px] items-center justify-center gap-2 px-4 py-1.5 text-xs text-gold-200">
+              <Megaphone className="h-3.5 w-3.5 shrink-0 text-gold-300" />
+              <span className="truncate font-medium">
+                {settings.announcement_banner}
+              </span>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Main 56px Top Bar */}
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4">
-        {/* Left: Brand + Single-Line Status/Countdown Pill + Desktop Nav */}
-        <div className="flex items-center gap-3 lg:gap-4 min-w-0">
+        {/* Permanent Zero-Overlap 3-Zone CSS Grid Navbar */}
+        <div className="mx-auto grid h-14 max-w-[1380px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4">
+          {/* Left Zone: Brand Crest & Title */}
           <Link
             href="/"
-            className="flex items-center gap-2.5 group shrink-0 whitespace-nowrap focus-ring rounded-lg"
+            className="flex items-center gap-2.5 group shrink-0 whitespace-nowrap focus-ring rounded-xl pr-1"
           >
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-gold-400/35 bg-[#171720] group-hover:border-gold-300/60 transition shrink-0">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-gold-400/35 bg-white/[0.05] group-hover:border-gold-300/60 transition-all duration-200 shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
               <img
                 src="/logos/mywav-icon.png"
                 alt="MYWAV Crest"
@@ -144,201 +165,257 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
             </div>
           </Link>
 
-          {/* Sleek Apple/Xiaomi-inspired Single-Line Split Status & Countdown Pill */}
-          <div className="hidden xl:inline-flex items-center shrink-0 whitespace-nowrap overflow-hidden rounded-full border border-white/[0.09] bg-[#14141C]/90 text-[11px] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-            <span
-              className={cn(
-                "inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 px-3 py-1 font-semibold",
-                phaseMeta.accentClass,
-                "border-0 rounded-none"
-              )}
+          {/* Center Zone: Apple/HyperOS Segmented Pill Navigation (Never overlaps right zone) */}
+          <div className="flex items-center justify-center min-w-0">
+            <nav
+              aria-label="Primary"
+              className="hidden lg:flex items-center min-w-0 max-w-full overflow-x-auto no-scrollbar rounded-full border border-white/[0.08] bg-white/[0.04] p-1 gap-0.5 shadow-[inset_0_1px_2px_rgba(0,0,0,0.28)]"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse shrink-0" />
-              {phaseMeta.shortLabel}
-            </span>
-            <div className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border-l border-white/[0.09] px-3 py-1 text-zinc-400">
-              <CountdownClock
-                targetIso={settings?.phase_end_at ?? null}
-                compact
-                expiredLabel="Pending"
-              />
-              <span className="font-mono text-[10px] font-medium tabular-nums text-zinc-500 whitespace-nowrap shrink-0">
-                MYT
-              </span>
-            </div>
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = pathname === item.href;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium tracking-[-0.01em] whitespace-nowrap shrink-0 transition-all duration-200 ease-out active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gold-400/60",
+                      active
+                        ? "bg-white/[0.11] text-white shadow-[0_1px_4px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.12)]"
+                        : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
+                    )}
+                  >
+                    <Icon
+                      className={cn(
+                        "h-3.5 w-3.5 shrink-0 transition-colors",
+                        active ? "text-gold-300" : "text-zinc-500"
+                      )}
+                    />
+                    <span className="whitespace-nowrap">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </nav>
           </div>
 
-          {/* Desktop Navigation with Crisp Bottom Active Indicator */}
-          <nav className="hidden md:flex items-center gap-0.5 lg:gap-1 h-14 shrink-0">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = pathname === item.href;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    "relative flex h-14 items-center gap-1.5 px-2 lg:px-2.5 text-[13px] font-medium tracking-[-0.01em] whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:text-white",
-                    active
-                      ? "text-white"
-                      : "text-zinc-400 hover:text-zinc-100"
-                  )}
-                >
-                  <Icon
-                    className={cn(
-                      "h-3.5 w-3.5 shrink-0",
-                      active ? "text-gold-300" : "text-zinc-500"
-                    )}
-                  />
-                  <span className="whitespace-nowrap">{item.label}</span>
-                  {active && (
-                    <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-gold-400" />
-                  )}
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Right: Auth & Mobile Drawer Toggle */}
-        <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
-          {isAuthenticated ? (
-            <div className="flex items-center gap-2 shrink-0">
-              <div className="hidden lg:flex items-center gap-2 rounded-full border border-white/[0.09] bg-[#14141C] pl-1.5 pr-2.5 py-1 shrink-0">
-                <MemberAvatar
-                  src={rawAvatar}
-                  discordId={session?.discordId ?? null}
-                  alt={displayName}
-                  size={256}
-                  className="h-6 w-6 rounded-full border border-gold-400/35 shrink-0"
+          {/* Right Zone: Single-Line Countdown Pill + User Profile / Auth + Mobile Sheet Toggle */}
+          <div className="flex items-center justify-end gap-2 shrink-0 whitespace-nowrap">
+            {/* Single-Line Live Phase & MYT Countdown Pill */}
+            <div className="hidden sm:inline-flex items-center shrink-0 whitespace-nowrap overflow-hidden rounded-full border border-white/[0.09] bg-white/[0.04] text-[11px] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 px-2.5 py-1 font-semibold",
+                  phaseMeta.accentClass,
+                  "border-0 rounded-none"
+                )}
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse shrink-0" />
+                <span className="hidden xl:inline whitespace-nowrap">
+                  {phaseMeta.shortLabel}
+                </span>
+              </span>
+              <div className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border-l border-white/[0.09] px-2.5 py-1 text-zinc-400">
+                <CountdownClock
+                  targetIso={settings?.phase_end_at ?? null}
+                  compact
+                  expiredLabel="Pending"
                 />
-                <div className="flex items-center gap-1.5 leading-none">
-                  <span className="text-xs font-semibold text-zinc-100 max-w-[92px] truncate">
-                    {displayName}
-                  </span>
-                  <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-zinc-400 whitespace-nowrap">
-                    {isAdmin
-                      ? "Admin"
-                      : isVerifiedMember
-                        ? "Verified"
-                        : "Guest"}
-                  </span>
-                </div>
+                <span className="font-mono text-[10px] font-medium tabular-nums text-zinc-500 whitespace-nowrap shrink-0">
+                  MYT
+                </span>
               </div>
+            </div>
+
+            {isAuthenticated ? (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <div
+                  title={`${displayName} (${roleLabel})`}
+                  className="hidden sm:inline-flex items-center gap-2 rounded-full border border-white/[0.09] bg-white/[0.04] p-1 2xl:pr-2.5 shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+                >
+                  <MemberAvatar
+                    src={rawAvatar}
+                    discordId={session?.discordId ?? null}
+                    alt={displayName}
+                    size={256}
+                    className="h-6 w-6 rounded-full border border-gold-400/40 shrink-0"
+                  />
+                  <div className="hidden 2xl:flex items-center gap-1.5 leading-none">
+                    <span className="text-xs font-semibold text-zinc-100 max-w-[92px] truncate">
+                      {displayName}
+                    </span>
+                    <span className="rounded-full bg-white/[0.07] px-1.5 py-0.5 text-[10px] font-medium text-zinc-400 whitespace-nowrap">
+                      {roleLabel}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  disabled={authBusy}
+                  title="Sign out"
+                  aria-label="Sign out"
+                  className="btn-glass inline-flex h-8 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full px-2.5 2xl:px-3 text-xs font-medium focus-ring"
+                >
+                  <LogOut className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden 2xl:inline">Sign Out</span>
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
-                onClick={handleLogout}
+                onClick={handleDiscordLogin}
                 disabled={authBusy}
-                title="Sign out"
-                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border border-white/[0.09] bg-[#14141C] px-3 text-xs font-medium text-zinc-300 hover:bg-[#1A1A24] hover:text-white transition focus-ring"
+                className="btn-gold inline-flex h-8 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full px-3.5 text-xs"
               >
-                <LogOut className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden sm:inline">Sign Out</span>
+                <LogIn className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">Sign in with Discord</span>
+                <span className="sm:hidden">Sign In</span>
               </button>
-            </div>
-          ) : (
+            )}
+
             <button
               type="button"
-              onClick={handleDiscordLogin}
-              disabled={authBusy}
-              className="btn-gold inline-flex h-8 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full px-3.5 text-xs"
+              onClick={() => setMobileOpen((prev) => !prev)}
+              className="lg:hidden btn-glass inline-flex h-8 w-8 items-center justify-center rounded-full focus-ring shrink-0"
+              aria-label="Toggle Menu"
             >
-              <LogIn className="h-3.5 w-3.5 shrink-0" />
-              <span>Sign in with Discord</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setMobileOpen((prev) => !prev)}
-            className="md:hidden inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.09] bg-[#14141C] text-zinc-300 hover:bg-[#1A1A24] hover:text-white transition focus-ring shrink-0"
-            aria-label="Toggle Menu"
-          >
-            {mobileOpen ? (
-              <X className="h-4 w-4" />
-            ) : (
-              <Menu className="h-4 w-4" />
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Mobile Nav Drawer */}
-      {mobileOpen && (
-        <div className="md:hidden border-t border-white/[0.08] bg-[#0B0B0F] px-4 py-3 space-y-3">
-          {/* Phase & MYT Telemetry Row */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#121218] px-3 py-2 text-xs">
-            <span
-              className={cn(
-                "inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold",
-                phaseMeta.accentClass
+              {mobileOpen ? (
+                <X className="h-4 w-4" />
+              ) : (
+                <Menu className="h-4 w-4" />
               )}
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />
-              {phaseMeta.label}
-            </span>
-            <div className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
-              <CountdownClock
-                targetIso={settings?.phase_end_at ?? null}
-                compact
-                expiredLabel="Pending"
-              />
-              <span className="font-mono text-[10px] tabular-nums text-zinc-500">
-                MYT
-              </span>
-            </div>
+            </button>
           </div>
+        </div>
 
-          {/* Mobile User Strip */}
-          {isAuthenticated && (
-            <div className="flex items-center gap-2.5 rounded-lg border border-white/[0.08] bg-[#121218] px-3 py-2">
-              <MemberAvatar
-                src={rawAvatar}
-                discordId={session?.discordId ?? null}
-                alt={displayName}
-                size={256}
-                className="h-7 w-7 rounded-md border border-gold-400/35"
-              />
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-semibold text-white truncate">
-                  {displayName}
-                </div>
-                <div className="text-[10px] text-zinc-400">
-                  {isAdmin
-                    ? "Admin · Verified MYWAV"
-                    : isVerifiedMember
-                      ? "Verified MYWAV Member"
-                      : "Signed In"}
-                </div>
+        {/* Mobile / Tablet Frosted Slide-Over Sheet */}
+        {mobileOpen && (
+          <div className="lg:hidden border-t border-white/[0.08] bg-[#0D0D13]/92 backdrop-blur-2xl px-4 py-3.5 space-y-3">
+            {/* Phase & MYT Telemetry Row */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2.5 text-xs">
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold",
+                  phaseMeta.accentClass
+                )}
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />
+                {phaseMeta.label}
+              </span>
+              <div className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                <CountdownClock
+                  targetIso={settings?.phase_end_at ?? null}
+                  compact
+                  expiredLabel="Pending"
+                />
+                <span className="font-mono text-[10px] tabular-nums text-zinc-500">
+                  MYT
+                </span>
               </div>
             </div>
-          )}
 
-          {/* Nav Links */}
-          <div className="space-y-1">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = pathname === item.href;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMobileOpen(false)}
+            {/* Mobile User Strip */}
+            {isAuthenticated && (
+              <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <MemberAvatar
+                    src={rawAvatar}
+                    discordId={session?.discordId ?? null}
+                    alt={displayName}
+                    size={256}
+                    className="h-8 w-8 rounded-full border border-gold-400/40 shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white truncate">
+                      {displayName}
+                    </div>
+                    <div className="text-[10px] text-zinc-400">
+                      {isAdmin
+                        ? "Admin · Verified MYWAV"
+                        : isVerifiedMember
+                          ? "Verified MYWAV Member"
+                          : "Signed In"}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  disabled={authBusy}
+                  className="btn-glass inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium shrink-0"
+                >
+                  <LogOut className="h-3 w-3" />
+                  Sign Out
+                </button>
+              </div>
+            )}
+
+            {/* All Navigation Links */}
+            <div className="grid grid-cols-2 gap-1.5">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = pathname === item.href;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileOpen(false)}
+                    className={cn(
+                      "flex items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-medium transition-all duration-200 active:scale-[0.98]",
+                      active
+                        ? "border-gold-400/35 bg-gold-500/15 text-gold-200"
+                        : "border-white/[0.06] bg-white/[0.03] text-zinc-300 hover:bg-white/[0.07] hover:text-white"
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* Mobile & Tablet HyperOS / iOS Floating Bottom Tab Bar */}
+      <nav
+        aria-label="Mobile navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-white/[0.08] bg-[#09090D]/82 backdrop-blur-xl backdrop-saturate-150 pb-[env(safe-area-inset-bottom)]"
+      >
+        <div
+          className={cn(
+            "mx-auto grid h-16 max-w-lg items-center px-2",
+            bottomTabItems.length === 5 ? "grid-cols-5" : "grid-cols-4"
+          )}
+        >
+          {bottomTabItems.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={cn(
+                  "flex flex-col items-center justify-center gap-1 rounded-2xl py-1.5 text-[10px] font-medium tracking-tight transition-all duration-200 active:scale-95",
+                  active
+                    ? "text-gold-300"
+                    : "text-zinc-400 hover:text-zinc-200"
+                )}
+              >
+                <div
                   className={cn(
-                    "flex items-center gap-2.5 rounded-lg border px-3 py-2 text-sm font-medium transition",
-                    active
-                      ? "border-gold-400/35 bg-gold-500/12 text-gold-300"
-                      : "border-transparent text-zinc-300 hover:bg-white/[0.04] hover:text-white"
+                    "flex h-7 w-12 items-center justify-center rounded-full transition-colors",
+                    active ? "bg-gold-500/18 text-gold-300" : "bg-transparent"
                   )}
                 >
                   <Icon className="h-4 w-4" />
-                  {item.label}
-                </Link>
-              );
-            })}
-          </div>
+                </div>
+                <span className="truncate leading-none">{item.label}</span>
+              </Link>
+            );
+          })}
         </div>
-      )}
-    </header>
+      </nav>
+    </>
   );
 }
