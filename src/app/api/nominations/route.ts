@@ -15,6 +15,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
   getMaxNominationsForCategory,
   getPredefinedCategoryConfig,
+  isPlaceholderOtherOption,
   normalizeCustomValue,
   normalizeDuoPair,
   resolvePredefinedCategoryOption,
@@ -264,14 +265,23 @@ export async function POST(request: NextRequest) {
     let finalCustom = rawCustom;
     const predefined = getPredefinedCategoryConfig(category);
     if (predefined) {
+      if (isPlaceholderOtherOption(predefined, rawCustom)) {
+        return NextResponse.json(
+          {
+            error: `Please type your custom answer instead of "${predefined.otherOptionLabel}".`,
+          },
+          { status: 400 }
+        );
+      }
       const matched = resolvePredefinedCategoryOption(category, rawCustom);
-      if (!matched) {
+      if (matched) {
+        finalCustom = matched;
+      } else if (!predefined.allowCustomOther) {
         return NextResponse.json(
           { error: predefined.invalidError },
           { status: 400 }
         );
       }
-      finalCustom = matched;
     }
 
     const normalizedCustom = normalizeCustomValue(finalCustom);

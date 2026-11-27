@@ -2051,7 +2051,7 @@ export function AdminDashboardClient({
                     const nextPredefined = nextCat
                       ? getPredefinedCategoryConfig(nextCat)
                       : null;
-                    if (nextPredefined) {
+                    if (nextPredefined && !nextPredefined.allowCustomOther) {
                       setManualTitle((prev) =>
                         nextPredefined.options.some((opt) => opt === prev)
                           ? prev
@@ -2067,7 +2067,8 @@ export function AdminDashboardClient({
                     </option>
                   ))}
                 </select>
-                {selectedManualPredefined ? (
+                {selectedManualPredefined &&
+                !selectedManualPredefined.allowCustomOther ? (
                   <select
                     value={manualTitle}
                     onChange={(e) => setManualTitle(e.target.value)}
@@ -2087,13 +2088,32 @@ export function AdminDashboardClient({
                     ))}
                   </select>
                 ) : (
-                  <input
-                    type="text"
-                    value={manualTitle}
-                    onChange={(e) => setManualTitle(e.target.value)}
-                    placeholder="Display Name *"
-                    className="input-apple h-9 px-3 text-xs"
-                  />
+                  <>
+                    <input
+                      type="text"
+                      list={
+                        selectedManualPredefined
+                          ? `manual-predefined-options-${selectedManualPredefined.key}`
+                          : undefined
+                      }
+                      value={manualTitle}
+                      onChange={(e) => setManualTitle(e.target.value)}
+                      placeholder={
+                        selectedManualPredefined?.adminManualPlaceholder ??
+                        "Display Name *"
+                      }
+                      className="input-apple h-9 px-3 text-xs"
+                    />
+                    {selectedManualPredefined && (
+                      <datalist
+                        id={`manual-predefined-options-${selectedManualPredefined.key}`}
+                      >
+                        {selectedManualPredefined.options.map((title) => (
+                          <option key={title} value={title} />
+                        ))}
+                      </datalist>
+                    )}
+                  </>
                 )}
                 <input
                   type="text"

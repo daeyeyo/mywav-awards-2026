@@ -268,12 +268,31 @@ export const GIVEAWAY_GAME_OPTIONS = [
 
 export type GiveawayGameOption = (typeof GIVEAWAY_GAME_OPTIONS)[number];
 
+export const GAME_OF_THE_YEAR_OPTIONS = [
+  "VALORANT",
+  "Mobile Legends: Bang Bang",
+  "ROBLOX",
+  "Counter-Strike 2",
+  "Minecraft",
+  "R.E.P.O",
+  "PUBG: BATTLEGROUNDS",
+  "Goose Goose Duck",
+] as const;
+
+export const GAME_OF_THE_YEAR_OTHER_LABEL = "Other (Type in Answer)" as const;
+
+export type GameOfTheYearOption = (typeof GAME_OF_THE_YEAR_OPTIONS)[number];
+
 const EVENT_OPTION_BY_NORMALIZED = new Map<string, EventOfTheYearOption>(
   EVENT_OF_THE_YEAR_OPTIONS.map((opt) => [normalizeCustomValue(opt), opt])
 );
 
 const GIVEAWAY_GAME_BY_NORMALIZED = new Map<string, GiveawayGameOption>(
   GIVEAWAY_GAME_OPTIONS.map((opt) => [normalizeCustomValue(opt), opt])
+);
+
+const GAME_OPTION_BY_NORMALIZED = new Map<string, GameOfTheYearOption>(
+  GAME_OF_THE_YEAR_OPTIONS.map((opt) => [normalizeCustomValue(opt), opt])
 );
 
 export function isGiveawayGameCategory(category: {
@@ -293,6 +312,31 @@ export function isGiveawayGameCategory(category: {
 
   const name = (category.name ?? "").trim().toLowerCase();
   return name.includes("giveaway game");
+}
+
+export function isGameOfTheYearCategory(category: {
+  slug?: string | null;
+  name?: string | null;
+}): boolean {
+  if (isGiveawayGameCategory(category)) {
+    return false;
+  }
+
+  const slug = (category.slug ?? "").trim().toLowerCase();
+  if (
+    slug === "mywav-game" ||
+    slug === "game-of-the-year" ||
+    slug === "mywav-game-of-the-year"
+  ) {
+    return true;
+  }
+
+  const name = (category.name ?? "").trim().toLowerCase();
+  return (
+    name === "game of the year" ||
+    name === "mywav game of the year" ||
+    (name.includes("game of the year") && !name.includes("giveaway"))
+  );
 }
 
 export function isEventOfTheYearCategory(category: {
@@ -322,9 +366,12 @@ export function isEventOfTheYearCategory(category: {
 }
 
 export interface PredefinedCategoryConfig {
-  key: "motm_title" | "giveaway_game" | "event_of_the_year";
+  key: "motm_title" | "giveaway_game" | "event_of_the_year" | "game_of_the_year";
   options: readonly string[];
   lookupMap: ReadonlyMap<string, string>;
+  allowCustomOther?: boolean;
+  otherOptionLabel?: string;
+  otherInputPlaceholder?: string;
   selectLabel: string;
   filterPlaceholder: string;
   defaultSubtitle: string;
@@ -387,6 +434,25 @@ const PREDEFINED_CONFIGS: Record<
     adminQuickPickLabel: "Quick-pick exact Event title:",
     adminManualPlaceholder: "Select Event title *",
   },
+  game_of_the_year: {
+    key: "game_of_the_year",
+    options: GAME_OF_THE_YEAR_OPTIONS,
+    lookupMap: GAME_OPTION_BY_NORMALIZED,
+    allowCustomOther: true,
+    otherOptionLabel: GAME_OF_THE_YEAR_OTHER_LABEL,
+    otherInputPlaceholder:
+      "Type your custom game title (e.g. Genshin Impact, Stardew Valley)...",
+    selectLabel: "Choose a game or select Other (Type in Answer)",
+    filterPlaceholder: "Filter games...",
+    defaultSubtitle: "MYWAV Game",
+    emptyError: "Select a game or enter your custom game title first.",
+    invalidError: "Game title must be between 1 and 100 characters.",
+    duplicateError: "You already nominated this game.",
+    adminBannerLabel:
+      "Predefined games + custom Other answers active: review eligibility, merge spelling variants if needed, or promote Top 5 Eligible.",
+    adminQuickPickLabel: "Quick-pick official game title:",
+    adminManualPlaceholder: "Game title *",
+  },
 };
 
 export function getPredefinedCategoryConfig(category: {
@@ -395,10 +461,21 @@ export function getPredefinedCategoryConfig(category: {
 }): PredefinedCategoryConfig | null {
   if (isMotmTitleCategory(category)) return PREDEFINED_CONFIGS.motm_title;
   if (isGiveawayGameCategory(category)) return PREDEFINED_CONFIGS.giveaway_game;
+  if (isGameOfTheYearCategory(category)) return PREDEFINED_CONFIGS.game_of_the_year;
   if (isEventOfTheYearCategory(category)) {
     return PREDEFINED_CONFIGS.event_of_the_year;
   }
   return null;
+}
+
+export function isPlaceholderOtherOption(
+  config: PredefinedCategoryConfig,
+  raw: string
+): boolean {
+  return Boolean(
+    config.otherOptionLabel &&
+      normalizeCustomValue(raw) === normalizeCustomValue(config.otherOptionLabel)
+  );
 }
 
 export function resolvePredefinedCategoryOption(

@@ -19,6 +19,7 @@ import {
   TIER_META,
   getMaxNominationsForCategory,
   getPredefinedCategoryConfig,
+  isPlaceholderOtherOption,
   normalizeCustomValue,
   normalizeDuoPair,
   resolvePredefinedCategoryOption,
@@ -276,8 +277,28 @@ export function NominationPortalClient({
         return;
       }
       if (predefined) {
+        if (isPlaceholderOtherOption(predefined, trimmed)) {
+          setFeedback({
+            catId: cat.id,
+            type: "err",
+            msg: `Please type your custom answer instead of "${predefined.otherOptionLabel}".`,
+          });
+          return;
+        }
         const canonical = resolvePredefinedCategoryOption(cat, trimmed);
-        if (!canonical) {
+        if (canonical) {
+          resolvedCustomValue = canonical;
+        } else if (predefined.allowCustomOther) {
+          if (trimmed.length > 100) {
+            setFeedback({
+              catId: cat.id,
+              type: "err",
+              msg: predefined.invalidError,
+            });
+            return;
+          }
+          resolvedCustomValue = trimmed;
+        } else {
           setFeedback({
             catId: cat.id,
             type: "err",
@@ -285,7 +306,6 @@ export function NominationPortalClient({
           });
           return;
         }
-        resolvedCustomValue = canonical;
       } else {
         resolvedCustomValue = trimmed;
       }
@@ -685,7 +705,11 @@ export function NominationPortalClient({
                           {tierMeta.shortName}
                         </span>
                         <span className="rounded border border-white/[0.08] bg-[#171720] px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
-                          {predefined ? "SELECT LIST" : cat.category_type}
+                          {predefined
+                            ? predefined.allowCustomOther
+                              ? "SELECT / CUSTOM"
+                              : "SELECT LIST"
+                            : cat.category_type}
                         </span>
                       </div>
                       <h2 className="mt-2 font-display text-base sm:text-lg font-bold text-white">
@@ -917,6 +941,11 @@ export function NominationPortalClient({
                             disabled={isAdding}
                             label={predefined.selectLabel}
                             filterPlaceholder={predefined.filterPlaceholder}
+                            allowCustomOther={predefined.allowCustomOther}
+                            otherOptionLabel={predefined.otherOptionLabel}
+                            otherInputPlaceholder={
+                              predefined.otherInputPlaceholder
+                            }
                           />
                         ) : (
                           <CustomNominationInput
