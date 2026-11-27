@@ -236,7 +236,7 @@ export function CustomNominationInput({
                       : "Public Channels & Active Threads"}
                 </span>
                 {discordOptions.length > 0 && (
-                  <span className="font-mono text-gold-300">
+                  <span className="font-mono tabular-nums text-gold-300">
                     {discordOptions.length} live
                   </span>
                 )}

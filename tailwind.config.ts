@@ -22,6 +22,8 @@ const config: Config = {
       },
       fontFamily: {
         sans: [
+          "MiSans",
+          "MiSans Latin",
           "var(--font-sans)",
           "-apple-system",
           "BlinkMacSystemFont",
@@ -29,13 +31,18 @@ const config: Config = {
           "sans-serif",
         ],
         display: [
+          "MiSans",
+          "MiSans Latin",
           "var(--font-display)",
+          "var(--font-sans)",
           "-apple-system",
           "BlinkMacSystemFont",
           "system-ui",
           "sans-serif",
         ],
         body: [
+          "MiSans",
+          "MiSans Latin",
           "var(--font-sans)",
           "-apple-system",
           "BlinkMacSystemFont",

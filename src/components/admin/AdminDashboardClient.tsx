@@ -1717,7 +1717,7 @@ export function AdminDashboardClient({
                                 >
                                   {item.sample_labels.join(" / ")}
                                 </span>
-                                <span className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                                <span className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-zinc-400">
                                   Cluster #{item.cluster_id}
                                 </span>
                               </div>
@@ -2013,7 +2013,7 @@ export function AdminDashboardClient({
                           {catApprovedCount}/{MAX_APPROVED_NOMINEES_PER_CATEGORY} Approved
                         </span>
                         {catIneligibleCount > 0 && (
-                          <span className="rounded-full border border-rose-400/35 bg-rose-500/12 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-rose-200">
+                          <span className="rounded-full border border-rose-400/35 bg-rose-500/12 px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-rose-200">
                             {catIneligibleCount} Ineligible
                           </span>
                         )}
@@ -2093,7 +2093,7 @@ export function AdminDashboardClient({
                                     isIneligible && "opacity-45 grayscale"
                                   )}
                                 />
-                                <span className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[10px] font-bold text-gold-300">
+                                <span className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-gold-300">
                                   {nom.nomination_count}n
                                 </span>
                               </div>

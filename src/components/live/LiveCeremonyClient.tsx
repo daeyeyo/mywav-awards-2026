@@ -562,7 +562,7 @@ export function LiveCeremonyClient() {
                         className="glass-card-gold relative overflow-hidden rounded-3xl p-5 flex flex-col items-center text-center space-y-3"
                       >
                         <div className="pointer-events-none absolute inset-0 holo-sheen opacity-60" />
-                        <span className="relative z-10 font-mono text-[10px] tracking-[0.2em] text-gold-300">
+                        <span className="relative z-10 font-mono text-[10px] tabular-nums tracking-[0.2em] text-gold-300">
                           FINALIST #{idx + 1}
                         </span>
 
