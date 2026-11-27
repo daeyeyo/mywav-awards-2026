@@ -10,6 +10,7 @@ import {
 } from "@/lib/constants";
 import { getMytDateString } from "@/lib/time";
 import type {
+  CategoryType,
   EligibilityStatus,
   Nomination,
   NominationReview,
@@ -163,7 +164,8 @@ export async function GET() {
           reasons: [],
         };
         cur.voters.add(n.nominator_discord_id);
-        if (n.reason) cur.reasons.push(n.reason);
+        const trimmedReason = (n.reason ?? "").trim();
+        if (trimmedReason) cur.reasons.push(trimmedReason);
         counts.set(n.target_discord_id, cur);
       }
 
@@ -189,7 +191,7 @@ export async function GET() {
             avatar_url: m?.avatar_url ?? null,
             secondary_avatar_url: null,
             count: info.voters.size,
-            reasons: info.reasons.slice(0, 5),
+            reasons: info.reasons,
             already_promoted: promotedSet.has(discordId),
             eligibility_status: eligibilityStatus,
             eligibility_note: eligibilityNote,
@@ -213,7 +215,8 @@ export async function GET() {
           reasons: [],
         };
         cur.voters.add(n.nominator_discord_id);
-        if (n.reason) cur.reasons.push(n.reason);
+        const trimmedReason = (n.reason ?? "").trim();
+        if (trimmedReason) cur.reasons.push(trimmedReason);
         counts.set(n.duo_pair_key, cur);
       }
 
@@ -240,7 +243,7 @@ export async function GET() {
             avatar_url: mem1?.avatar_url ?? null,
             secondary_avatar_url: mem2?.avatar_url ?? null,
             count: info.voters.size,
-            reasons: info.reasons.slice(0, 5),
+            reasons: info.reasons,
             already_promoted: promotedSet.has(pairKey),
             eligibility_status: eligibilityStatus,
             eligibility_note: eligibilityNote,
@@ -270,7 +273,8 @@ export async function GET() {
         };
         cur.labels.add(displayLabel);
         cur.voters.add(n.nominator_discord_id);
-        if (n.reason) cur.reasons.push(n.reason);
+        const trimmedReason = (n.reason ?? "").trim();
+        if (trimmedReason) cur.reasons.push(trimmedReason);
         counts.set(norm, cur);
       }
 
@@ -287,7 +291,7 @@ export async function GET() {
             custom_normalized: norm,
             sample_labels: Array.from(info.labels),
             count: info.voters.size,
-            reasons: info.reasons.slice(0, 5),
+            reasons: info.reasons,
             cluster_id: 0,
             already_promoted: promotedSet.has(norm),
             eligibility_status: eligibilityStatus,
@@ -326,10 +330,81 @@ export async function GET() {
     }
   }
 
+  const catById = new Map(catList.map((c) => [c.id, c]));
+  const optionalNotes: Array<{
+    id: string;
+    category_id: number;
+    category_name: string;
+    category_sort_order: number;
+    category_type: CategoryType;
+    nominee_label: string;
+    nominee_subtitle: string | null;
+    nominator_discord_id: string;
+    nominator_display_name: string;
+    nominator_username: string | null;
+    nominator_avatar_url: string | null;
+    reason: string;
+    created_at: string;
+    updated_at: string;
+  }> = [];
+
+  for (const n of nomList) {
+    const trimmedReason = (n.reason ?? "").trim();
+    if (!trimmedReason) continue;
+    const cat = catById.get(n.category_id);
+    if (!cat) continue;
+
+    let nomineeLabel = "";
+    let nomineeSubtitle: string | null = null;
+    if (cat.category_type === "MEMBER" && n.target_discord_id) {
+      const target = memberMap.get(n.target_discord_id);
+      nomineeLabel = target?.display_name ?? n.target_discord_id;
+      nomineeSubtitle = target ? `@${target.username}` : null;
+    } else if (
+      cat.category_type === "DUO" &&
+      n.duo_member_1_id &&
+      n.duo_member_2_id
+    ) {
+      const mem1 = memberMap.get(n.duo_member_1_id);
+      const mem2 = memberMap.get(n.duo_member_2_id);
+      nomineeLabel = `${mem1?.display_name ?? n.duo_member_1_id} × ${mem2?.display_name ?? n.duo_member_2_id}`;
+      nomineeSubtitle = `@${mem1?.username ?? n.duo_member_1_id} & @${mem2?.username ?? n.duo_member_2_id}`;
+    } else {
+      const raw = (n.custom_value ?? "").trim();
+      const predefined = getPredefinedCategoryConfig(cat);
+      nomineeLabel = predefined
+        ? (resolvePredefinedCategoryOption(cat, raw) ?? raw)
+        : raw;
+    }
+
+    const nominator = memberMap.get(n.nominator_discord_id);
+    optionalNotes.push({
+      id: n.id,
+      category_id: cat.id,
+      category_name: cat.name,
+      category_sort_order: cat.sort_order,
+      category_type: cat.category_type,
+      nominee_label: nomineeLabel || "Unknown Nominee",
+      nominee_subtitle: nomineeSubtitle,
+      nominator_discord_id: n.nominator_discord_id,
+      nominator_display_name: nominator?.display_name ?? n.nominator_discord_id,
+      nominator_username: nominator?.username ?? null,
+      nominator_avatar_url: nominator?.avatar_url ?? null,
+      reason: trimmedReason,
+      created_at: n.created_at,
+      updated_at: n.updated_at,
+    });
+  }
+
+  optionalNotes.sort((a, b) =>
+    (b.updated_at || b.created_at).localeCompare(a.updated_at || a.created_at)
+  );
+
   return NextResponse.json({
     stats: {
       total_members: memberList.length,
       total_nominations: nomList.length,
+      total_optional_notes: optionalNotes.length,
       total_official_nominees: officialList.length,
       total_votes: voteCount ?? 0,
       today_tickets_claimed: ticketsRes.count ?? 0,
@@ -338,6 +413,7 @@ export async function GET() {
     categories: catList,
     member_tallies: memberTallies,
     custom_tallies: customTallies,
+    optional_notes: optionalNotes,
     official_nominees: officialList,
   });
 }

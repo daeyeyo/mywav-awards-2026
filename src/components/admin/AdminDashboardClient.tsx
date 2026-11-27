@@ -8,23 +8,28 @@ import {
   Ban,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Download,
   ExternalLink,
   GitMerge,
   Loader2,
+  MessageSquare,
   PauseCircle,
   Plus,
   Radio,
   RefreshCw,
   Rocket,
   Save,
+  Search,
   Settings,
   ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
   Users,
+  X,
 } from "lucide-react";
 import {
   MAX_APPROVED_NOMINEES_PER_CATEGORY,
@@ -45,6 +50,7 @@ import { SegmentedControl } from "@/components/motion/SegmentedControl";
 import { cn } from "@/lib/utils";
 import type {
   Category,
+  CategoryType,
   EligibilityStatus,
   EventPhase,
   OfficialNominee,
@@ -80,6 +86,23 @@ interface CustomTallyItem {
   eligibility_note: string | null;
 }
 
+interface AdminOptionalNoteItem {
+  id: string;
+  category_id: number;
+  category_name: string;
+  category_sort_order: number;
+  category_type: CategoryType;
+  nominee_label: string;
+  nominee_subtitle: string | null;
+  nominator_discord_id: string;
+  nominator_display_name: string;
+  nominator_username: string | null;
+  nominator_avatar_url: string | null;
+  reason: string;
+  created_at: string;
+  updated_at: string;
+}
+
 interface DeployReadiness {
   total_categories: number;
   categories_with_five: number;
@@ -93,7 +116,7 @@ interface AdminDashboardClientProps {
   initialSettings: SiteSettings;
 }
 
-type AdminTab = "TALLY" | "MERGE" | "POLISH";
+type AdminTab = "TALLY" | "MERGE" | "POLISH" | "NOTES";
 type PolishFilter = "ALL" | "NEEDS_TOP_5" | "READY" | "HAS_INELIGIBLE";
 
 export function AdminDashboardClient({
@@ -116,6 +139,7 @@ export function AdminDashboardClient({
   const [stats, setStats] = useState({
     total_members: 0,
     total_nominations: 0,
+    total_optional_notes: 0,
     total_official_nominees: 0,
     total_votes: 0,
     today_tickets_claimed: 0,
@@ -126,6 +150,16 @@ export function AdminDashboardClient({
   >({});
   const [customTallies, setCustomTallies] = useState<
     Record<number, CustomTallyItem[]>
+  >({});
+  const [optionalNotes, setOptionalNotes] = useState<AdminOptionalNoteItem[]>(
+    []
+  );
+  const [notesCategoryFilter, setNotesCategoryFilter] = useState<
+    number | "ALL"
+  >("ALL");
+  const [notesSearch, setNotesSearch] = useState("");
+  const [expandedReasonKeys, setExpandedReasonKeys] = useState<
+    Record<string, boolean>
   >({});
   const [officialNominees, setOfficialNominees] = useState<OfficialNominee[]>(
     []
@@ -194,6 +228,7 @@ export function AdminDashboardClient({
       setStats({
         total_members: data.stats?.total_members ?? 0,
         total_nominations: data.stats?.total_nominations ?? 0,
+        total_optional_notes: data.stats?.total_optional_notes ?? 0,
         total_official_nominees: data.stats?.total_official_nominees ?? 0,
         total_votes: data.stats?.total_votes ?? 0,
         today_tickets_claimed: data.stats?.today_tickets_claimed ?? 0,
@@ -211,6 +246,9 @@ export function AdminDashboardClient({
       >;
       setMemberTallies(mTallies);
       setCustomTallies(cTallies);
+      setOptionalNotes(
+        (data.optional_notes ?? []) as AdminOptionalNoteItem[]
+      );
 
       const nextCandidateNotes: Record<string, string> = {};
       for (const [catIdStr, list] of Object.entries(mTallies)) {
@@ -996,6 +1034,37 @@ export function AdminDashboardClient({
         : null,
     [selectedManualCat]
   );
+  const filteredOptionalNotes = useMemo(() => {
+    const q = notesSearch.trim().toLowerCase();
+    return optionalNotes.filter((item) => {
+      if (
+        notesCategoryFilter !== "ALL" &&
+        item.category_id !== notesCategoryFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      const hay = [
+        item.reason,
+        item.nominee_label,
+        item.nominee_subtitle ?? "",
+        item.nominator_display_name,
+        item.nominator_username ?? "",
+        item.category_name,
+      ]
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [optionalNotes, notesCategoryFilter, notesSearch]);
+
+  const toggleExpandedReason = (key: string) => {
+    setExpandedReasonKeys((prev) => ({
+      ...prev,
+      [key]: !prev[key],
+    }));
+  };
+
   const votingDeployed = settings.voting_deployed === true;
 
   return (
@@ -1087,7 +1156,7 @@ export function AdminDashboardClient({
           {
             label: "Phase 1 Nominations",
             val: stats.total_nominations,
-            sub: "Equal-weight member picks",
+            sub: `Equal-weight picks · ${stats.total_optional_notes} optional notes`,
           },
           {
             label: "Top 5 Readiness",
@@ -1474,6 +1543,11 @@ export function AdminDashboardClient({
                 label: `Tab 3 · Top 5 Selection & Finalist Polish (${approvalSummary.categoriesWithFive}/${categories.length || 24} Ready)`,
                 icon: Sparkles,
               },
+              {
+                value: "NOTES",
+                label: `Tab 4 · Optional Notes (${optionalNotes.length})`,
+                icon: MessageSquare,
+              },
             ]}
           />
         </div>
@@ -1674,6 +1748,50 @@ export function AdminDashboardClient({
                                 </div>
                               </div>
 
+                              {item.reasons.length > 0 && (
+                                <div className="pl-7 space-y-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      toggleExpandedReason(
+                                        `member:${cat.id}:${item.key}`
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-0.5 text-[10px] font-semibold text-zinc-300 hover:border-gold-400/40 hover:text-gold-200 pressable"
+                                  >
+                                    <MessageSquare className="h-2.5 w-2.5 text-gold-300" />
+                                    <span>
+                                      {item.reasons.length} voter note
+                                      {item.reasons.length === 1 ? "" : "s"}
+                                    </span>
+                                    {expandedReasonKeys[
+                                      `member:${cat.id}:${item.key}`
+                                    ] ? (
+                                      <ChevronUp className="h-3 w-3" />
+                                    ) : (
+                                      <ChevronDown className="h-3 w-3" />
+                                    )}
+                                  </button>
+                                  {expandedReasonKeys[
+                                    `member:${cat.id}:${item.key}`
+                                  ] && (
+                                    <ul className="space-y-1 rounded-xl border border-white/[0.08] bg-[#14141C] p-2.5">
+                                      {item.reasons.map((r, rIdx) => (
+                                        <li
+                                          key={`${rIdx}-${r.slice(0, 16)}`}
+                                          className="text-[11px] text-zinc-200 break-words whitespace-pre-wrap leading-relaxed"
+                                        >
+                                          <span className="font-mono text-[10px] text-gold-300/80 mr-1.5">
+                                            #{rIdx + 1}
+                                          </span>
+                                          &ldquo;{r}&rdquo;
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+                              )}
+
                               <div className="flex items-center gap-1.5 pl-7">
                                 <input
                                   type="text"
@@ -1831,11 +1949,6 @@ export function AdminDashboardClient({
                                   Cluster #{item.cluster_id}
                                 </span>
                               </div>
-                              {item.reasons.length > 0 && (
-                                <div className="text-[11px] text-zinc-400 truncate">
-                                  Note: &ldquo;{item.reasons[0]}&rdquo;
-                                </div>
-                              )}
                             </div>
                           </label>
 
@@ -1894,6 +2007,50 @@ export function AdminDashboardClient({
                             </span>
                           </div>
                         </div>
+
+                        {item.reasons.length > 0 && (
+                          <div className="pl-6 space-y-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                toggleExpandedReason(
+                                  `custom:${selectedCustomCatId}:${item.custom_normalized}`
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-0.5 text-[10px] font-semibold text-zinc-300 hover:border-gold-400/40 hover:text-gold-200 pressable"
+                            >
+                              <MessageSquare className="h-2.5 w-2.5 text-gold-300" />
+                              <span>
+                                {item.reasons.length} voter note
+                                {item.reasons.length === 1 ? "" : "s"}
+                              </span>
+                              {expandedReasonKeys[
+                                `custom:${selectedCustomCatId}:${item.custom_normalized}`
+                              ] ? (
+                                <ChevronUp className="h-3 w-3" />
+                              ) : (
+                                <ChevronDown className="h-3 w-3" />
+                              )}
+                            </button>
+                            {expandedReasonKeys[
+                              `custom:${selectedCustomCatId}:${item.custom_normalized}`
+                            ] && (
+                              <ul className="space-y-1 rounded-xl border border-white/[0.08] bg-[#14141C] p-2.5">
+                                {item.reasons.map((r, rIdx) => (
+                                  <li
+                                    key={`${rIdx}-${r.slice(0, 16)}`}
+                                    className="text-[11px] text-zinc-200 break-words whitespace-pre-wrap leading-relaxed"
+                                  >
+                                    <span className="font-mono text-[10px] text-gold-300/80 mr-1.5">
+                                      #{rIdx + 1}
+                                    </span>
+                                    &ldquo;{r}&rdquo;
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        )}
 
                         <div className="flex items-center gap-1.5 pl-6">
                           <input
@@ -2032,7 +2189,7 @@ export function AdminDashboardClient({
               </button>
             </div>
           </div>
-        ) : (
+        ) : activeTab === "POLISH" ? (
           /* TAB 3: TOP 5 SELECTION, ELIGIBILITY & FINALIST POLISH */
           <div className="space-y-5">
             {/* Manual Add Box */}
@@ -2480,6 +2637,147 @@ export function AdminDashboardClient({
                 );
               })}
             </div>
+          </div>
+        ) : (
+          /* TAB 4: ALL SUBMITTED OPTIONAL NOTES / REASONS */
+          <div className="panel-card rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3.5">
+              <div>
+                <h2 className="font-display text-base font-bold text-white">
+                  All Submitted Optional Notes / Reasons
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Every non-empty voter note submitted on Phase 1 nominations
+                  across all categories.
+                </p>
+              </div>
+              <span className="rounded-full border border-gold-400/35 bg-gold-500/12 px-3 py-1 font-mono text-xs font-semibold tabular-nums text-gold-200">
+                {filteredOptionalNotes.length} / {optionalNotes.length} notes
+              </span>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <select
+                value={notesCategoryFilter}
+                onChange={(e) =>
+                  setNotesCategoryFilter(
+                    e.target.value === "ALL" ? "ALL" : Number(e.target.value)
+                  )
+                }
+                className="input-apple h-9 bg-[#121218] px-3 text-xs font-semibold sm:w-72"
+              >
+                <option value="ALL" className="bg-[#121218]">
+                  All Categories ({optionalNotes.length})
+                </option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id} className="bg-[#121218]">
+                    #{c.sort_order} · {c.name}
+                  </option>
+                ))}
+              </select>
+
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                <input
+                  type="text"
+                  value={notesSearch}
+                  onChange={(e) => setNotesSearch(e.target.value)}
+                  placeholder="Search note text, nominee, nominator, or category..."
+                  className="input-apple h-9 w-full pl-8 pr-8 text-xs"
+                />
+                {notesSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setNotesSearch("")}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white pressable"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {optionalNotes.length === 0 ? (
+              <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-10 text-center text-xs text-zinc-400">
+                No optional notes have been submitted with nominations yet.
+              </div>
+            ) : filteredOptionalNotes.length === 0 ? (
+              <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-8 text-center space-y-2.5">
+                <p className="text-xs text-zinc-400">
+                  No optional notes match your current filter.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotesCategoryFilter("ALL");
+                    setNotesSearch("");
+                  }}
+                  className="btn-glass inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold"
+                >
+                  Reset Filters
+                </button>
+              </div>
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2">
+                {filteredOptionalNotes.map((note) => (
+                  <div
+                    key={note.id}
+                    className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4 space-y-3 flex flex-col justify-between"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/30 bg-gold-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-gold-200">
+                          <span className="font-mono tabular-nums">
+                            #{String(note.category_sort_order).padStart(2, "0")}
+                          </span>
+                          <span>{note.category_name}</span>
+                        </span>
+                        <span className="rounded border border-white/[0.08] bg-[#171720] px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
+                          {note.category_type}
+                        </span>
+                      </div>
+
+                      <div>
+                        <div className="text-xs font-bold text-white break-words leading-snug">
+                          {note.nominee_label}
+                        </div>
+                        {note.nominee_subtitle && (
+                          <div className="text-[11px] text-zinc-400 break-words">
+                            {note.nominee_subtitle}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="rounded-xl border border-white/[0.07] bg-[#121218] px-3 py-2.5 text-xs text-zinc-100 break-words whitespace-pre-wrap leading-relaxed">
+                        &ldquo;{note.reason}&rdquo;
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <MemberAvatar
+                          src={note.nominator_avatar_url}
+                          discordId={note.nominator_discord_id}
+                          alt={note.nominator_display_name}
+                          size={128}
+                          className="h-6 w-6 rounded-full border border-white/15 shrink-0"
+                        />
+                        <span className="text-[11px] font-medium text-zinc-300 truncate">
+                          {note.nominator_display_name}
+                          {note.nominator_username
+                            ? ` (@${note.nominator_username})`
+                            : ""}
+                        </span>
+                      </div>
+                      <span className="font-mono text-[10px] tabular-nums text-zinc-500 shrink-0">
+                        {formatMytDateTime(note.updated_at || note.created_at)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
             )}
           </motion.div>
