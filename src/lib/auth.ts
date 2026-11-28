@@ -53,6 +53,25 @@ export function isAdminDiscordId(discordId: string | null | undefined): boolean 
   return getAdminDiscordIds().has(discordId);
 }
 
+export function getAuditOwnerDiscordIds(): Set<string> {
+  const raw = process.env.AUDIT_OWNER_DISCORD_IDS ?? "";
+  return new Set(
+    raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+}
+
+export function isAuditOwnerDiscordId(
+  discordId: string | null | undefined
+): boolean {
+  if (!discordId) return false;
+  const allowlist = getAuditOwnerDiscordIds();
+  if (allowlist.size === 0) return false;
+  return allowlist.has(discordId.trim());
+}
+
 function buildMemberProfileFromUser(
   user: User | null | undefined,
   discordId: string

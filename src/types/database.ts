@@ -155,3 +155,43 @@ export interface DiscordOptionItem {
   avatar_url: string | null;
   kind: "bot" | "voice" | "stage" | "channel" | "forum" | "thread";
 }
+
+export type AuditSelectionKind = "MEMBER" | "DUO" | "PREDEFINED" | "CUSTOM";
+
+export interface NominationAuditEntry {
+  id: string;
+  category_id: number;
+  category_slug: string;
+  category_name: string;
+  category_tier: CategoryTier;
+  category_type: CategoryType;
+  category_sort_order: number;
+  selection_kind: AuditSelectionKind;
+  nominee_label: string;
+  nominee_subtitle: string | null;
+  nominee_discord_ids: string[];
+  nominee_avatar_url: string | null;
+  nominee_secondary_avatar_url: string | null;
+  custom_value: string | null;
+  custom_normalized: string | null;
+  reason: string | null;
+  nominator_discord_id: string;
+  nominator_display_name: string;
+  nominator_username: string | null;
+  nominator_avatar_url: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NominationAuditResponse {
+  generated_at: string;
+  viewer_discord_id: string;
+  summary: {
+    total_entries: number;
+    unique_nominators: number;
+    categories_with_entries: number;
+    entries_with_notes: number;
+  };
+  categories: Category[];
+  entries: NominationAuditEntry[];
+}

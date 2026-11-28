@@ -339,10 +339,6 @@ export async function GET() {
     category_type: CategoryType;
     nominee_label: string;
     nominee_subtitle: string | null;
-    nominator_discord_id: string;
-    nominator_display_name: string;
-    nominator_username: string | null;
-    nominator_avatar_url: string | null;
     reason: string;
     created_at: string;
     updated_at: string;
@@ -377,7 +373,6 @@ export async function GET() {
         : raw;
     }
 
-    const nominator = memberMap.get(n.nominator_discord_id);
     optionalNotes.push({
       id: n.id,
       category_id: cat.id,
@@ -386,10 +381,6 @@ export async function GET() {
       category_type: cat.category_type,
       nominee_label: nomineeLabel || "Unknown Nominee",
       nominee_subtitle: nomineeSubtitle,
-      nominator_discord_id: n.nominator_discord_id,
-      nominator_display_name: nominator?.display_name ?? n.nominator_discord_id,
-      nominator_username: nominator?.username ?? null,
-      nominator_avatar_url: nominator?.avatar_url ?? null,
       reason: trimmedReason,
       created_at: n.created_at,
       updated_at: n.updated_at,

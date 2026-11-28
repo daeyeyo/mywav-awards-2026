@@ -94,10 +94,6 @@ interface AdminOptionalNoteItem {
   category_type: CategoryType;
   nominee_label: string;
   nominee_subtitle: string | null;
-  nominator_discord_id: string;
-  nominator_display_name: string;
-  nominator_username: string | null;
-  nominator_avatar_url: string | null;
   reason: string;
   created_at: string;
   updated_at: string;
@@ -1048,8 +1044,6 @@ export function AdminDashboardClient({
         item.reason,
         item.nominee_label,
         item.nominee_subtitle ?? "",
-        item.nominator_display_name,
-        item.nominator_username ?? "",
         item.category_name,
       ]
         .join(" ")
@@ -2682,7 +2676,7 @@ export function AdminDashboardClient({
                   type="text"
                   value={notesSearch}
                   onChange={(e) => setNotesSearch(e.target.value)}
-                  placeholder="Search note text, nominee, nominator, or category..."
+                  placeholder="Search note text, nominee, or category..."
                   className="input-apple h-9 w-full pl-8 pr-8 text-xs"
                 />
                 {notesSearch && (
@@ -2756,18 +2750,9 @@ export function AdminDashboardClient({
 
                     <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5">
                       <div className="flex items-center gap-2 min-w-0">
-                        <MemberAvatar
-                          src={note.nominator_avatar_url}
-                          discordId={note.nominator_discord_id}
-                          alt={note.nominator_display_name}
-                          size={128}
-                          className="h-6 w-6 rounded-full border border-white/15 shrink-0"
-                        />
-                        <span className="text-[11px] font-medium text-zinc-300 truncate">
-                          {note.nominator_display_name}
-                          {note.nominator_username
-                            ? ` (@${note.nominator_username})`
-                            : ""}
+                        <MessageSquare className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
+                        <span className="text-[11px] font-medium text-zinc-400 truncate">
+                          Anonymous Malaysian WAV Member
                         </span>
                       </div>
                       <span className="font-mono text-[10px] tabular-nums text-zinc-500 shrink-0">
