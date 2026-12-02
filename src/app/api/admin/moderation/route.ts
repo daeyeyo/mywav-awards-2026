@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
 import { getCachedCategories } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { chunkArray, fetchAllRows } from "@/lib/supabase/paginate";
 import {
   getPredefinedCategoryConfig,
   normalizeCustomValue,
@@ -20,6 +21,11 @@ import type {
 
 export const dynamic = "force-dynamic";
 
+type ModerationMember = Pick<
+  ServerMember,
+  "discord_id" | "username" | "display_name" | "avatar_url" | "joined_year"
+>;
+
 export async function GET() {
   const session = await getSessionContext();
   if (!session.isAdmin) {
@@ -31,32 +37,56 @@ export async function GET() {
 
   const [
     catList,
-    { data: nominations },
-    { data: members },
-    { data: officialNominees },
+    nominationsRes,
+    membersCountRes,
+    officialNomineesRes,
     { count: voteCount },
     reviewsRes,
     ticketsRes,
   ] = await Promise.all([
     getCachedCategories(admin),
-    admin.from("nominations").select("*"),
+    fetchAllRows<Nomination>((from, to) =>
+      admin
+        .from("nominations")
+        .select("*")
+        .order("id", { ascending: true })
+        .range(from, to)
+    ),
     admin
       .from("server_members")
-      .select("discord_id, username, display_name, avatar_url, joined_year")
+      .select("*", { count: "exact", head: true })
       .eq("is_bot", false),
-    admin
-      .from("official_nominees")
-      .select("*")
-      .order("category_id", { ascending: true })
-      .order("sort_order", { ascending: true })
-      .order("nomination_count", { ascending: false }),
+    fetchAllRows<OfficialNominee>((from, to) =>
+      admin
+        .from("official_nominees")
+        .select("*")
+        .order("category_id", { ascending: true })
+        .order("sort_order", { ascending: true })
+        .order("nomination_count", { ascending: false })
+        .order("id", { ascending: true })
+        .range(from, to)
+    ),
     admin.from("votes").select("*", { count: "exact", head: true }),
-    admin.from("nomination_reviews").select("*"),
+    fetchAllRows<NominationReview>((from, to) =>
+      admin
+        .from("nomination_reviews")
+        .select("*")
+        .order("id", { ascending: true })
+        .range(from, to)
+    ),
     admin
       .from("daily_vote_tickets")
       .select("*", { count: "exact", head: true })
       .eq("vote_date", todayMyt),
   ]);
+
+  const queryError =
+    nominationsRes.error ??
+    membersCountRes.error ??
+    officialNomineesRes.error;
+  if (queryError) {
+    return NextResponse.json({ error: queryError.message }, { status: 500 });
+  }
 
   const migrationNeeded =
     Boolean(
@@ -70,25 +100,45 @@ export async function GET() {
           ticketsRes.error.message.includes("daily_vote_tickets"))
     );
 
-  const memberList = (members as ServerMember[] | null) ?? [];
-  const memberMap = new Map<string, ServerMember>();
-  for (const m of memberList) {
-    memberMap.set(m.discord_id, m);
-  }
-
-  const reviewMap = new Map<string, NominationReview>();
-  for (const r of (reviewsRes.data as NominationReview[] | null) ?? []) {
-    reviewMap.set(`${r.category_id}:${r.candidate_key}`, r);
-  }
-
-  const nomList = (nominations as Nomination[] | null) ?? [];
+  const nomList = nominationsRes.data;
+  const referencedMemberIds = new Set<string>();
   const nomsByCat = new Map<number, Nomination[]>();
   for (const n of nomList) {
+    if (n.target_discord_id) referencedMemberIds.add(n.target_discord_id);
+    if (n.duo_member_1_id) referencedMemberIds.add(n.duo_member_1_id);
+    if (n.duo_member_2_id) referencedMemberIds.add(n.duo_member_2_id);
     const arr = nomsByCat.get(n.category_id);
     if (arr) arr.push(n);
     else nomsByCat.set(n.category_id, [n]);
   }
-  const officialList = (officialNominees as OfficialNominee[] | null) ?? [];
+
+  const memberMap = new Map<string, ModerationMember>();
+  const memberChunks = chunkArray(Array.from(referencedMemberIds));
+  if (memberChunks.length > 0) {
+    const memberPages = await Promise.all(
+      memberChunks.map((ids) =>
+        admin
+          .from("server_members")
+          .select("discord_id, username, display_name, avatar_url, joined_year")
+          .in("discord_id", ids)
+      )
+    );
+    for (const page of memberPages) {
+      if (page.error) {
+        return NextResponse.json({ error: page.error.message }, { status: 500 });
+      }
+      for (const m of (page.data as ModerationMember[] | null) ?? []) {
+        memberMap.set(m.discord_id, m);
+      }
+    }
+  }
+
+  const reviewMap = new Map<string, NominationReview>();
+  for (const r of reviewsRes.data) {
+    reviewMap.set(`${r.category_id}:${r.candidate_key}`, r);
+  }
+
+  const officialList = officialNomineesRes.data;
 
   // Tally Member & Duo categories
   const memberTallies: Record<
@@ -393,7 +443,7 @@ export async function GET() {
 
   return NextResponse.json({
     stats: {
-      total_members: memberList.length,
+      total_members: membersCountRes.count ?? 0,
       total_nominations: nomList.length,
       total_optional_notes: optionalNotes.length,
       total_official_nominees: officialList.length,

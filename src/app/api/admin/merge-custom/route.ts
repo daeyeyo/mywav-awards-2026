@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
 import { CACHE_KEYS, invalidateCacheKey } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { chunkArray, fetchAllRows } from "@/lib/supabase/paginate";
 import { normalizeCustomValue } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
@@ -51,12 +52,20 @@ export async function POST(request: NextRequest) {
   // (e.g. "kotone" and "kotone bot") or already have the canonical value.
   // Deduplicate per nominator_discord_id before updating so uq_nominations_user_category_custom holds.
   const targetValues = Array.from(new Set([...rawValues, newNormalized]));
-  const { data: matchingRows, error: fetchErr } = await admin
-    .from("nominations")
-    .select("id, nominator_discord_id, custom_normalized")
-    .eq("category_id", categoryId)
-    .in("custom_normalized", targetValues)
-    .order("created_at", { ascending: true });
+  const { data: matchingRows, error: fetchErr } = await fetchAllRows<{
+    id: string;
+    nominator_discord_id: string;
+    custom_normalized: string | null;
+  }>((from, to) =>
+    admin
+      .from("nominations")
+      .select("id, nominator_discord_id, custom_normalized")
+      .eq("category_id", categoryId)
+      .in("custom_normalized", targetValues)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
 
   if (fetchErr) {
     return NextResponse.json({ error: fetchErr.message }, { status: 500 });
@@ -64,7 +73,7 @@ export async function POST(request: NextRequest) {
 
   const keepByUser = new Map<string, string>();
   const duplicateIdsToDelete: string[] = [];
-  for (const row of matchingRows ?? []) {
+  for (const row of matchingRows) {
     if (!keepByUser.has(row.nominator_discord_id)) {
       keepByUser.set(row.nominator_discord_id, row.id);
     } else {
@@ -72,11 +81,11 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  if (duplicateIdsToDelete.length > 0) {
+  for (const chunk of chunkArray(duplicateIdsToDelete)) {
     const { error: delErr } = await admin
       .from("nominations")
       .delete()
-      .in("id", duplicateIdsToDelete);
+      .in("id", chunk);
     if (delErr) {
       return NextResponse.json({ error: delErr.message }, { status: 500 });
     }
@@ -84,20 +93,20 @@ export async function POST(request: NextRequest) {
 
   const idsToUpdate = Array.from(keepByUser.values());
   let updatedCount = 0;
-  if (idsToUpdate.length > 0) {
+  for (const chunk of chunkArray(idsToUpdate)) {
     const { data: updatedRows, error: updateErr } = await admin
       .from("nominations")
       .update({
         custom_value: officialTitle,
         custom_normalized: newNormalized,
       })
-      .in("id", idsToUpdate)
+      .in("id", chunk)
       .select("id");
 
     if (updateErr) {
       return NextResponse.json({ error: updateErr.message }, { status: 500 });
     }
-    updatedCount = updatedRows?.length ?? 0;
+    updatedCount += updatedRows?.length ?? 0;
   }
 
   const { count: totalCount } = await admin

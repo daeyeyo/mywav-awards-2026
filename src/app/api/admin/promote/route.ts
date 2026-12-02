@@ -8,6 +8,7 @@ import {
 } from "@/lib/constants";
 import { CACHE_KEYS, invalidateCacheKey } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { fetchAllRows } from "@/lib/supabase/paginate";
 import { upgradeDiscordAvatarUrl } from "@/lib/utils";
 import type {
   Category,
@@ -320,37 +321,70 @@ export async function POST(request: NextRequest) {
   const admin = createAdminSupabaseClient();
 
   const [
-    { data: categories },
-    { data: nominations },
-    { data: members },
-    { data: existingOfficial },
+    { data: categories, error: categoriesError },
+    nominationsRes,
+    membersRes,
+    existingOfficialRes,
     reviewsRes,
   ] = await Promise.all([
     admin.from("categories").select("*").order("sort_order", { ascending: true }),
-    admin.from("nominations").select("*"),
-    admin.from("server_members").select("*"),
-    admin.from("official_nominees").select("*"),
-    admin.from("nomination_reviews").select("*"),
+    fetchAllRows<Nomination>((from, to) =>
+      admin
+        .from("nominations")
+        .select("*")
+        .order("id", { ascending: true })
+        .range(from, to)
+    ),
+    fetchAllRows<ServerMember>((from, to) =>
+      admin
+        .from("server_members")
+        .select("*")
+        .order("discord_id", { ascending: true })
+        .range(from, to)
+    ),
+    fetchAllRows<OfficialNominee>((from, to) =>
+      admin
+        .from("official_nominees")
+        .select("*")
+        .order("id", { ascending: true })
+        .range(from, to)
+    ),
+    fetchAllRows<NominationReview>((from, to) =>
+      admin
+        .from("nomination_reviews")
+        .select("*")
+        .order("id", { ascending: true })
+        .range(from, to)
+    ),
   ]);
+
+  const queryError =
+    categoriesError ??
+    nominationsRes.error ??
+    membersRes.error ??
+    existingOfficialRes.error;
+  if (queryError) {
+    return NextResponse.json({ error: queryError.message }, { status: 500 });
+  }
 
   const catList = normalizeCategoriesDisplay(
     (categories as Category[] | null) ?? []
   );
-  const nomList = (nominations as Nomination[] | null) ?? [];
+  const nomList = nominationsRes.data;
   const memberMap = new Map<string, ServerMember>();
-  for (const m of (members as ServerMember[] | null) ?? []) {
+  for (const m of membersRes.data) {
     memberMap.set(m.discord_id, m);
   }
 
   const ineligibleKeys = new Set<string>();
   const existingByCatKey = new Map<string, OfficialNominee>();
 
-  for (const r of (reviewsRes.data as NominationReview[] | null) ?? []) {
+  for (const r of reviewsRes.data) {
     if (r.eligibility_status === "INELIGIBLE") {
       ineligibleKeys.add(`${r.category_id}:${r.candidate_key}`);
     }
   }
-  for (const off of (existingOfficial as OfficialNominee[] | null) ?? []) {
+  for (const off of existingOfficialRes.data) {
     const key =
       off.target_discord_id ??
       off.duo_pair_key ??

@@ -6,6 +6,7 @@ import {
 } from "@/lib/constants";
 import { CACHE_KEYS, invalidateCacheKey } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { chunkArray, fetchAllRows } from "@/lib/supabase/paginate";
 import type { Category, OfficialNominee } from "@/types/database";
 
 export const dynamic = "force-dynamic";
@@ -179,19 +180,24 @@ export async function POST(request: NextRequest) {
   }
 
   if (action === "approve_top_5_all") {
-    const { data: allNominees, error: fetchErr } = await admin
-      .from("official_nominees")
-      .select("*")
-      .order("category_id", { ascending: true })
-      .order("sort_order", { ascending: true })
-      .order("nomination_count", { ascending: false });
+    const { data: allNominees, error: fetchErr } =
+      await fetchAllRows<OfficialNominee>((from, to) =>
+        admin
+          .from("official_nominees")
+          .select("*")
+          .order("category_id", { ascending: true })
+          .order("sort_order", { ascending: true })
+          .order("nomination_count", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to)
+      );
 
     if (fetchErr) {
       return NextResponse.json({ error: fetchErr.message }, { status: 500 });
     }
 
     const byCat = new Map<number, OfficialNominee[]>();
-    for (const n of (allNominees as OfficialNominee[] | null) ?? []) {
+    for (const n of allNominees) {
       const arr = byCat.get(n.category_id) ?? [];
       arr.push(n);
       byCat.set(n.category_id, arr);
@@ -218,21 +224,21 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    if (unapproveIds.length > 0) {
+    for (const chunk of chunkArray(unapproveIds)) {
       const { error: unErr } = await admin
         .from("official_nominees")
         .update({ is_approved: false })
-        .in("id", unapproveIds);
+        .in("id", chunk);
       if (unErr) {
         return NextResponse.json({ error: unErr.message }, { status: 500 });
       }
     }
 
-    if (approveIds.length > 0) {
+    for (const chunk of chunkArray(approveIds)) {
       const { error: appErr } = await admin
         .from("official_nominees")
         .update({ is_approved: true })
-        .in("id", approveIds);
+        .in("id", chunk);
       if (appErr) {
         return NextResponse.json({ error: appErr.message }, { status: 500 });
       }
@@ -248,15 +254,21 @@ export async function POST(request: NextRequest) {
   if (action === "deploy_voting" || action === "approve_all_and_open_voting") {
     const allowPartial = Boolean(body?.allow_partial);
 
-    const [{ data: categories, error: catErr }, { data: allNominees, error: nomErr }] =
-      await Promise.all([
-        admin.from("categories").select("*").order("sort_order", { ascending: true }),
+    const [
+      { data: categories, error: catErr },
+      { data: allNominees, error: nomErr },
+    ] = await Promise.all([
+      admin.from("categories").select("*").order("sort_order", { ascending: true }),
+      fetchAllRows<OfficialNominee>((from, to) =>
         admin
           .from("official_nominees")
           .select("*")
           .order("category_id", { ascending: true })
-          .order("sort_order", { ascending: true }),
-      ]);
+          .order("sort_order", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to)
+      ),
+    ]);
 
     if (catErr) {
       return NextResponse.json({ error: catErr.message }, { status: 500 });

@@ -26,6 +26,7 @@ async function loadAllCustomSuggestions(): Promise<
       .from("nominations")
       .select("category_id, custom_value, custom_normalized")
       .not("custom_normalized", "is", null)
+      .order("id", { ascending: true })
       .range(offset, offset + pageSize - 1);
 
     if (error) throw error;

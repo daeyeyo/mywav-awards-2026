@@ -181,6 +181,7 @@ export async function fetchAllVoteTotalsUncached(
     const { data, error } = await admin
       .from("votes")
       .select("category_id, nominee_id")
+      .order("id", { ascending: true })
       .range(offset, offset + pageSize - 1);
 
     if (error) throw error;
@@ -228,6 +229,7 @@ export async function getCachedMembersDirectory(
         )
         .eq("is_bot", false)
         .order("display_name", { ascending: true })
+        .order("discord_id", { ascending: true })
         .range(offset, offset + pageSize - 1);
 
       if (error) throw error;
