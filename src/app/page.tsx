@@ -6,6 +6,7 @@ import {
   createServerSupabaseClient,
   hasSupabaseEnv,
 } from "@/lib/supabase/server";
+import { applyDevVotingSettingsOverride } from "@/lib/dev-voting-override";
 import { getEffectivePhase } from "@/lib/time";
 import type { Category, SiteSettings } from "@/types/database";
 
@@ -51,6 +52,8 @@ export default async function HomePage() {
       // Render gracefully with fallback data if DB is not seeded yet
     }
   }
+
+  settings = applyDevVotingSettingsOverride(settings) ?? settings;
 
   const effectivePhase = getEffectivePhase(settings);
 

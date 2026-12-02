@@ -1,6 +1,72 @@
-import type { CategoryTier, CategoryType, EventPhase } from "@/types/database";
+import type {
+  CategoryTier,
+  CategoryType,
+  EventPhase,
+  StreakMilestone,
+} from "@/types/database";
 
 export const MAX_APPROVED_NOMINEES_PER_CATEGORY = 5;
+
+export const STREAK_CYCLE_DAYS = 7;
+
+export const STREAK_MILESTONES: readonly StreakMilestone[] = [
+  {
+    day: 1,
+    baseTickets: 1,
+    bonusTickets: 0,
+    totalTickets: 1,
+    label: "Daily Check-in",
+    isMilestone: false,
+  },
+  {
+    day: 2,
+    baseTickets: 1,
+    bonusTickets: 0,
+    totalTickets: 1,
+    label: "Daily Check-in",
+    isMilestone: false,
+  },
+  {
+    day: 3,
+    baseTickets: 1,
+    bonusTickets: 1,
+    totalTickets: 2,
+    label: "3-Day Streak Bonus",
+    isMilestone: true,
+  },
+  {
+    day: 4,
+    baseTickets: 1,
+    bonusTickets: 0,
+    totalTickets: 1,
+    label: "Daily Check-in",
+    isMilestone: false,
+  },
+  {
+    day: 5,
+    baseTickets: 1,
+    bonusTickets: 1,
+    totalTickets: 2,
+    label: "5-Day Streak Bonus",
+    isMilestone: true,
+  },
+  {
+    day: 6,
+    baseTickets: 1,
+    bonusTickets: 0,
+    totalTickets: 1,
+    label: "Daily Check-in",
+    isMilestone: false,
+  },
+  {
+    day: 7,
+    baseTickets: 1,
+    bonusTickets: 2,
+    totalTickets: 3,
+    label: "7-Day Full Streak!",
+    isMilestone: true,
+  },
+] as const;
 
 export const MAX_NOMINATIONS_BY_TYPE: Record<CategoryType, number> = {
   MEMBER: 3,
@@ -43,7 +109,7 @@ export const PHASE_META: Record<
     label: "Phase 2 · Voting",
     shortLabel: "Voting Open",
     description:
-      "Voting is live on admin-approved Top 5 finalists! Claim 1 Daily Vote Ticket per day (resets 00:00 MYT) and pick 1 of 5 nominees per category.",
+      "7-day Voting is live on admin-approved Top 5 finalists! Check in daily (resets 00:00 MYT) for Vote Tickets + streak bonuses, and cast 1 Ticket = 1 complete 24-category ballot (1 of 5 finalists per category).",
     accentClass: "text-gold-300 border-gold-400/40 bg-gold-500/15",
   },
   PHASE_4_BLIND: {
@@ -51,7 +117,7 @@ export const PHASE_META: Record<
     label: "Phase 2 · Voting (Blind Finale)",
     shortLabel: "Blind Voting",
     description:
-      "Final stretch of Phase 2 Voting! Claim your Daily Vote Ticket (resets 00:00 MYT) and pick 1 of 5 finalists per category while live % bars stay hidden.",
+      "Final stretch of Phase 2 Voting! Claim your Daily Check-in Ticket + streak bonuses (00:00 MYT reset) and submit complete 24-category ballots while live % bars stay hidden.",
     accentClass: "text-fuchsia-300 border-fuchsia-400/30 bg-fuchsia-500/12",
   },
   PHASE_5_CEREMONY: {
@@ -87,9 +153,9 @@ export const THREE_PHASE_ROADMAP: SimplePhaseRoadmapItem[] = [
     step: 2,
     code: "PHASE 02",
     title: "Voting",
-    subtitle: "Daily Vote Ticket · Reset at 00:00 MYT",
+    subtitle: "7-Day Daily Check-in · 00:00 MYT Reset",
     description:
-      "Once admins deploy the Top 5 finalists per category, claim 1 Daily Vote Ticket per day (resets 00:00 MYT) and vote 1 out of 5 per category.",
+      "Once admins deploy the Top 5 finalists per category, check in daily (00:00 MYT reset) for Vote Tickets + streak bonuses and spend 1 Ticket per complete 24-category ballot (1 of 5 per category).",
     href: "/vote",
   },
   {

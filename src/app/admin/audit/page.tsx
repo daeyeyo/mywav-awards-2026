@@ -6,7 +6,7 @@ import { getSessionContext, isAuditOwnerDiscordId } from "@/lib/auth";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Private Nomination Audit | MYWAV Awards 2026",
+  title: "Private Owner Audit | MYWAV Awards 2026",
   robots: {
     index: false,
     follow: false,

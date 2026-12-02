@@ -5,12 +5,14 @@ import { StarlightBackground } from "@/components/StarlightBackground";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { MotionProvider } from "@/components/motion/MotionProvider";
+import { TicketCheckinProvider } from "@/components/checkin/TicketCheckinProvider";
 import { getSessionContext } from "@/lib/auth";
 import {
   createServerSupabaseClient,
   hasSupabaseEnv,
 } from "@/lib/supabase/server";
-import { getEffectivePhase } from "@/lib/time";
+import { applyDevVotingSettingsOverride } from "@/lib/dev-voting-override";
+import { getEffectivePhase, isVotingLive } from "@/lib/time";
 import type { SiteSettings } from "@/types/database";
 
 const onest = Onest({
@@ -90,7 +92,10 @@ export default async function RootLayout({
     }
   }
 
+  settings = applyDevVotingSettingsOverride(settings) ?? settings;
+
   const effectivePhase = getEffectivePhase(settings);
+  const votingLive = isVotingLive(settings);
 
   return (
     <html
@@ -100,15 +105,17 @@ export default async function RootLayout({
       <body className="font-sans antialiased bg-obsidian text-zinc-100 selection:bg-gold-500/25 selection:text-gold-200">
         <MotionProvider>
           <StarlightBackground />
-          <div className="relative z-10 flex min-h-screen flex-col">
-            <Header
-              settings={settings}
-              effectivePhase={effectivePhase}
-              session={session}
-            />
-            <main className="flex-1">{children}</main>
-            <Footer />
-          </div>
+          <TicketCheckinProvider session={session} isVotingLive={votingLive}>
+            <div className="relative z-10 flex min-h-screen flex-col">
+              <Header
+                settings={settings}
+                effectivePhase={effectivePhase}
+                session={session}
+              />
+              <main className="flex-1">{children}</main>
+              <Footer />
+            </div>
+          </TicketCheckinProvider>
         </MotionProvider>
       </body>
     </html>

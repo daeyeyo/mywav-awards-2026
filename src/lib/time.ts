@@ -60,6 +60,37 @@ export function formatMytDateTime(iso: string | null): string {
 }
 
 /**
+ * Formats an ISO timestamp for official certificates as "DD MMM YYYY, hh:mm AM/PM MYT".
+ */
+export function formatMytCertificateDateTime(iso: string | null): string {
+  if (!iso) return "Not recorded";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Invalid date";
+
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: MYT_TIMEZONE,
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).formatToParts(d);
+
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+
+  const day = get("day");
+  const month = get("month");
+  const year = get("year");
+  const hour = get("hour");
+  const minute = get("minute");
+  const dayPeriod = get("dayPeriod").toUpperCase() || "AM";
+
+  return `${day} ${month} ${year}, ${hour}:${minute} ${dayPeriod} MYT`;
+}
+
+/**
  * Converts a UTC ISO string into YYYY-MM-DDTHH:mm in Malaysia Time for <input type="datetime-local">.
  */
 export function toMytDatetimeLocalValue(iso: string | null): string {

@@ -1,11 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import {
+  applyDevVotingSettingsOverride,
+  devGetRecentBallots,
+  devGetSandboxVoteTotals,
+  devGetTicketState,
+  devSubmitFullBallot,
+  fillDevPlaceholderFinalists,
+  getDevMockMytDate,
+  getEffectiveMytDateString,
+  isDevForceVotingPhase,
+} from "@/lib/dev-voting-override";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
+  CACHE_KEYS,
   getCachedApprovedTop5Nominees,
   getCachedCategories,
   getCachedSiteSettings,
   getCachedVoteTotals,
+  invalidateCacheKey,
 } from "@/lib/server-cache";
 import {
   createAdminSupabaseClient,
@@ -14,22 +27,44 @@ import {
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
   getEffectivePhase,
-  getMytDateString,
   getNextMytMidnightIso,
   isVotingDeployed,
   isVotingLive,
 } from "@/lib/time";
 import { generateReceiptCode } from "@/lib/utils";
 import type {
-  DailyVoteTicket,
+  BallotWithVotes,
+  DailyBallot,
+  DailyCheckinClaim,
   OfficialNominee,
+  Vote,
+  VoteTicketWallet,
 } from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
+const MIGRATION_MSG =
+  "Database migration required: run supabase/migrations/2026_checkin_streak_wallet_and_full_ballot.sql in Supabase SQL Editor.";
+
+function isMissingMigrationObject(
+  error: { code?: string; message?: string } | null
+): boolean {
+  if (!error) return false;
+  const msg = error.message ?? "";
+  return (
+    error.code === "42P01" ||
+    error.code === "42883" ||
+    error.code === "PGRST202" ||
+    msg.includes("vote_ticket_wallets") ||
+    msg.includes("daily_checkin_claims") ||
+    msg.includes("submit_full_voting_ballot")
+  );
+}
+
 export async function GET() {
   const now = new Date();
-  const todayMyt = getMytDateString(now);
+  const devOverride = isDevForceVotingPhase();
+  const todayMyt = getEffectiveMytDateString(now);
   const nextResetAt = getNextMytMidnightIso(now);
   const session = await getSessionContext();
 
@@ -37,11 +72,12 @@ export async function GET() {
     ? createAdminSupabaseClient()
     : await createServerSupabaseClient();
 
-  const [settings, categories] = await Promise.all([
+  const [rawSettings, categories] = await Promise.all([
     getCachedSiteSettings(db),
     getCachedCategories(db),
   ]);
 
+  const settings = applyDevVotingSettingsOverride(rawSettings);
   const votingDeployed = isVotingDeployed(settings);
   const effectivePhase = getEffectivePhase(settings, now);
   const votingLive = isVotingLive(settings, now);
@@ -59,50 +95,127 @@ export async function GET() {
     ? await getCachedApprovedTop5Nominees(db)
     : [];
 
-  if (showPercentages && enrichedNominees.length > 0 && hasSupabaseAdminEnv()) {
-    const admin = createAdminSupabaseClient();
-    const { catTotals, nomTotals } = await getCachedVoteTotals(admin);
-
-    enrichedNominees = enrichedNominees.map((nom) => {
-      const catTotal = catTotals[nom.category_id] ?? 0;
-      const count = nomTotals[nom.id] ?? 0;
-      const pct = catTotal > 0 ? Math.round((count / catTotal) * 1000) / 10 : 0;
-      return {
-        ...nom,
-        vote_percentage: pct,
-      };
-    });
+  if (devOverride && canViewNominees) {
+    enrichedNominees = fillDevPlaceholderFinalists(categories, enrichedNominees);
   }
 
-  let todayTicket: DailyVoteTicket | null = null;
-  let todayBallot = null;
-  let todayVotes: Array<{ category_id: number; nominee_id: string }> = [];
+  if (showPercentages && enrichedNominees.length > 0) {
+    if (devOverride) {
+      const { catTotals, nomTotals } = devGetSandboxVoteTotals();
+      enrichedNominees = enrichedNominees.map((nom) => {
+        const catTotal = catTotals[nom.category_id] ?? 0;
+        const count = nomTotals[nom.id] ?? 0;
+        const pct = catTotal > 0 ? Math.round((count / catTotal) * 1000) / 10 : 0;
+        return {
+          ...nom,
+          vote_percentage: pct,
+        };
+      });
+    } else if (hasSupabaseAdminEnv()) {
+      const admin = createAdminSupabaseClient();
+      const { catTotals, nomTotals } = await getCachedVoteTotals(admin);
 
-  if (votingLive && session.isVerifiedMember && session.discordId) {
-    const [ticketRes, { data: ballot }, { data: userVotes }] = await Promise.all([
+      enrichedNominees = enrichedNominees.map((nom) => {
+        const catTotal = catTotals[nom.category_id] ?? 0;
+        const count = nomTotals[nom.id] ?? 0;
+        const pct = catTotal > 0 ? Math.round((count / catTotal) * 1000) / 10 : 0;
+        return {
+          ...nom,
+          vote_percentage: pct,
+        };
+      });
+    }
+  }
+
+  let wallet: VoteTicketWallet | null = null;
+  let todayClaim: DailyCheckinClaim | null = null;
+  let recentBallots: BallotWithVotes[] = [];
+  let migrationNeeded = false;
+
+  if (devOverride && canViewNominees && session.isVerifiedMember && session.discordId) {
+    const devState = devGetTicketState(session.discordId, todayMyt);
+    wallet = devState.wallet;
+    todayClaim = devState.todayClaim;
+    recentBallots = devGetRecentBallots(session.discordId);
+  } else if (canViewNominees && session.isVerifiedMember && session.discordId) {
+    const [walletRes, claimRes, ballotsRes, votesRes] = await Promise.all([
       db
-        .from("daily_vote_tickets")
+        .from("vote_ticket_wallets")
         .select("*")
         .eq("voter_discord_id", session.discordId)
-        .eq("vote_date", todayMyt)
+        .maybeSingle(),
+      db
+        .from("daily_checkin_claims")
+        .select("*")
+        .eq("voter_discord_id", session.discordId)
+        .eq("claim_date_myt", todayMyt)
         .maybeSingle(),
       db
         .from("daily_ballots")
         .select("*")
         .eq("voter_discord_id", session.discordId)
-        .eq("vote_date", todayMyt)
-        .maybeSingle(),
+        .order("created_at", { ascending: false })
+        .limit(20),
       db
         .from("votes")
-        .select("category_id, nominee_id")
-        .eq("voter_discord_id", session.discordId)
-        .eq("vote_date", todayMyt),
+        .select("ballot_id, category_id, nominee_id, vote_date")
+        .eq("voter_discord_id", session.discordId),
     ]);
 
-    todayTicket = (ticketRes.data as DailyVoteTicket | null) ?? null;
-    todayBallot = ballot ?? null;
-    todayVotes =
-      (userVotes as Array<{ category_id: number; nominee_id: string }>) ?? [];
+    if (
+      isMissingMigrationObject(walletRes.error) ||
+      isMissingMigrationObject(claimRes.error)
+    ) {
+      migrationNeeded = true;
+    } else {
+      wallet = (walletRes.data as VoteTicketWallet | null) ?? {
+        voter_discord_id: session.discordId,
+        available_tickets: 0,
+        total_earned: 0,
+        total_spent: 0,
+        current_streak: 0,
+        longest_streak: 0,
+        last_claim_date_myt: null,
+        updated_at: now.toISOString(),
+      };
+      todayClaim = (claimRes.data as DailyCheckinClaim | null) ?? null;
+    }
+
+    const ballotList = (ballotsRes.data as DailyBallot[] | null) ?? [];
+    const voteRows =
+      (votesRes.data as Array<
+        Pick<Vote, "ballot_id" | "category_id" | "nominee_id" | "vote_date">
+      > | null) ?? [];
+
+    const votesByBallotId = new Map<
+      string,
+      Array<{ category_id: number; nominee_id: string }>
+    >();
+    const legacyVotesByDate = new Map<
+      string,
+      Array<{ category_id: number; nominee_id: string }>
+    >();
+
+    for (const v of voteRows) {
+      const item = { category_id: v.category_id, nominee_id: v.nominee_id };
+      if (v.ballot_id) {
+        const arr = votesByBallotId.get(v.ballot_id) ?? [];
+        arr.push(item);
+        votesByBallotId.set(v.ballot_id, arr);
+      } else {
+        const arr = legacyVotesByDate.get(v.vote_date) ?? [];
+        arr.push(item);
+        legacyVotesByDate.set(v.vote_date, arr);
+      }
+    }
+
+    recentBallots = ballotList.map((b) => ({
+      ...b,
+      votes:
+        votesByBallotId.get(b.id) ??
+        legacyVotesByDate.get(b.vote_date) ??
+        [],
+    }));
   }
 
   return NextResponse.json({
@@ -115,9 +228,13 @@ export async function GET() {
     next_reset_at: nextResetAt,
     categories,
     nominees: enrichedNominees,
-    today_ticket: todayTicket,
-    today_ballot: todayBallot,
-    today_votes: todayVotes,
+    wallet,
+    claimed_today: Boolean(todayClaim),
+    today_claim: todayClaim,
+    recent_ballots: recentBallots,
+    migration_needed: migrationNeeded,
+    dev_override_active: devOverride,
+    dev_mock_myt_date: devOverride ? getDevMockMytDate() : null,
   });
 }
 
@@ -148,13 +265,15 @@ export async function POST(request: NextRequest) {
   }
 
   const now = new Date();
-  const todayMyt = getMytDateString(now);
+  const devOverride = isDevForceVotingPhase();
+  const todayMyt = getEffectiveMytDateString(now);
 
   const db = hasSupabaseAdminEnv()
     ? createAdminSupabaseClient()
     : await createServerSupabaseClient();
 
-  const settings = await getCachedSiteSettings(db);
+  const rawSettings = await getCachedSiteSettings(db);
+  const settings = applyDevVotingSettingsOverride(rawSettings);
   if (!isVotingLive(settings, now)) {
     return NextResponse.json(
       {
@@ -163,60 +282,6 @@ export async function POST(request: NextRequest) {
           : "Official voting is not currently open.",
       },
       { status: 403 }
-    );
-  }
-
-  // Require an active, unclaimed-as-used Daily Vote Ticket for today (MYT)
-  const [{ data: ticketRow, error: ticketErr }, { data: existingBallot }] =
-    await Promise.all([
-      db
-        .from("daily_vote_tickets")
-        .select("*")
-        .eq("voter_discord_id", session.discordId)
-        .eq("vote_date", todayMyt)
-        .maybeSingle(),
-      db
-        .from("daily_ballots")
-        .select("*")
-        .eq("voter_discord_id", session.discordId)
-        .eq("vote_date", todayMyt)
-        .maybeSingle(),
-    ]);
-
-  if (
-    ticketErr &&
-    (ticketErr.code === "42P01" ||
-      ticketErr.message.includes("daily_vote_tickets"))
-  ) {
-    return NextResponse.json(
-      {
-        error:
-          "Database migration required: run supabase/migrations/2026_voting_lifecycle_and_tickets.sql in Supabase SQL Editor.",
-      },
-      { status: 400 }
-    );
-  }
-
-  const ticket = ticketRow as DailyVoteTicket | null;
-  if (!ticket) {
-    return NextResponse.json(
-      {
-        error:
-          "Claim your Daily Vote Ticket for today (MYT) before casting your vote.",
-        code: "TICKET_REQUIRED",
-      },
-      { status: 403 }
-    );
-  }
-
-  if (ticket.used_at || existingBallot) {
-    return NextResponse.json(
-      {
-        error:
-          "Your Daily Vote Ticket for today (UTC+8) has already been used. Come back after 00:00 MYT!",
-        code: "TICKET_ALREADY_USED",
-      },
-      { status: 409 }
     );
   }
 
@@ -229,6 +294,23 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const [categories, rawApprovedTop5] = await Promise.all([
+    getCachedCategories(db),
+    getCachedApprovedTop5Nominees(db),
+  ]);
+
+  const approvedTop5 = devOverride
+    ? fillDevPlaceholderFinalists(categories, rawApprovedTop5)
+    : rawApprovedTop5;
+
+  if (categories.length === 0) {
+    return NextResponse.json(
+      { error: "Award categories have not been configured yet." },
+      { status: 500 }
+    );
+  }
+
+  const validCategoryIds = new Set(categories.map((c) => c.id));
   const seenCategories = new Set<number>();
   const entries: Array<{ category_id: number; nominee_id: string }> = [];
 
@@ -236,7 +318,7 @@ export async function POST(request: NextRequest) {
     picksInput as Record<string, unknown>
   )) {
     const categoryId = Number(catStr);
-    if (!Number.isInteger(categoryId) || categoryId <= 0) {
+    if (!Number.isInteger(categoryId) || !validCategoryIds.has(categoryId)) {
       return NextResponse.json(
         { error: `Invalid category key "${catStr}".` },
         { status: 400 }
@@ -246,7 +328,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "You can only select 1 out of 5 approved nominees per category.",
+            "You can only select strictly 1 out of 5 approved finalists per category.",
         },
         { status: 400 }
       );
@@ -256,10 +338,7 @@ export async function POST(request: NextRequest) {
 
     if (seenCategories.has(categoryId)) {
       return NextResponse.json(
-        {
-          error:
-            "Only 1 nominee may be selected per category.",
-        },
+        { error: "Only 1 finalist may be selected per category." },
         { status: 400 }
       );
     }
@@ -267,15 +346,25 @@ export async function POST(request: NextRequest) {
     entries.push({ category_id: categoryId, nominee_id: nomineeId });
   }
 
-  if (entries.length === 0) {
+  // Mandatory All-24-Category Validation (never deduct a ticket or save partial votes)
+  const missingCategories = categories.filter(
+    (cat) => !seenCategories.has(cat.id)
+  );
+  if (missingCategories.length > 0) {
     return NextResponse.json(
-      { error: "Select at least 1 nominee before casting your ballot." },
+      {
+        error: `All ${categories.length} categories are mandatory. Please select 1 finalist in the remaining ${missingCategories.length} categor${missingCategories.length === 1 ? "y" : "ies"} before submitting.`,
+        code: "INCOMPLETE_BALLOT",
+        missing_categories: missingCategories.map((c) => ({
+          id: c.id,
+          sort_order: c.sort_order,
+          name: c.name,
+        })),
+      },
       { status: 400 }
     );
   }
 
-  // Load approved & eligible Top 5 finalists from shared cache
-  const approvedTop5 = await getCachedApprovedTop5Nominees(db);
   const approvedTop5Map = new Map<string, OfficialNominee>();
   for (const n of approvedTop5) {
     approvedTop5Map.set(n.id, n);
@@ -286,85 +375,107 @@ export async function POST(request: NextRequest) {
     if (!nom || nom.category_id !== entry.category_id) {
       return NextResponse.json(
         {
-          error: `Selected nominee is not among the admin-approved Top 5 finalists for category ${entry.category_id}.`,
+          error: `Selected nominee is not among the admin-approved Top 5 finalists for category #${entry.category_id}.`,
+          code: "INVALID_NOMINEE",
         },
         { status: 400 }
       );
     }
   }
 
-  const voteRows = entries.map((e) => ({
-    category_id: e.category_id,
-    nominee_id: e.nominee_id,
-    voter_discord_id: session.discordId!,
-    vote_date: todayMyt,
-  }));
-
-  const { error: votesInsertErr } = await db.from("votes").insert(voteRows);
-  if (votesInsertErr) {
-    if (votesInsertErr.code === "23505") {
-      return NextResponse.json(
-        {
-          error:
-            "Your Daily Vote Ticket for today (UTC+8) has already been used. Come back after 00:00 MYT!",
-          code: "TICKET_ALREADY_USED",
-        },
-        { status: 409 }
-      );
-    }
-    return NextResponse.json({ error: votesInsertErr.message }, { status: 500 });
-  }
-
   const receiptCode = generateReceiptCode(session.discordId, todayMyt);
-  const { data: ballot, error: ballotErr } = await db
-    .from("daily_ballots")
-    .insert({
-      voter_discord_id: session.discordId,
-      vote_date: todayMyt,
-      categories_voted: entries.length,
-      receipt_code: receiptCode,
-      ticket_id: ticket.id,
-    })
-    .select("*")
-    .single();
 
-  if (ballotErr) {
-    if (ballotErr.code === "23505") {
+  if (devOverride) {
+    const devResult = devSubmitFullBallot(
+      session.discordId,
+      todayMyt,
+      receiptCode,
+      entries,
+      categories.length
+    );
+    if (!devResult.ok) {
       return NextResponse.json(
         {
           error:
-            "Your Daily Vote Ticket for today (UTC+8) has already been used. Come back after 00:00 MYT!",
-          code: "TICKET_ALREADY_USED",
+            "You need at least 1 available Vote Ticket to submit a 24-category ballot. Claim your Daily Check-in Ticket first!",
+          code: "INSUFFICIENT_TICKETS",
         },
-        { status: 409 }
+        { status: 403 }
       );
     }
-    // Roll back votes if ballot insertion failed
-    await db
-      .from("votes")
-      .delete()
-      .eq("voter_discord_id", session.discordId)
-      .eq("vote_date", todayMyt);
-    return NextResponse.json({ error: ballotErr.message }, { status: 500 });
+    return NextResponse.json({
+      ballot: devResult.ballot,
+      wallet: devResult.wallet,
+      votes: entries,
+      today_myt: todayMyt,
+      dev_override_active: true,
+    });
   }
 
-  const { data: updatedTicket } = await db
-    .from("daily_vote_tickets")
-    .update({
-      used_at: now.toISOString(),
-      ballot_id: ballot.id,
-    })
-    .eq("id", ticket.id)
-    .select("*")
-    .single();
+  const { data: rpcData, error: rpcErr } = await db.rpc(
+    "submit_full_voting_ballot",
+    {
+      p_voter_discord_id: session.discordId,
+      p_receipt_code: receiptCode,
+      p_picks: entries,
+    }
+  );
+
+  if (rpcErr) {
+    if (isMissingMigrationObject(rpcErr)) {
+      return NextResponse.json({ error: MIGRATION_MSG }, { status: 400 });
+    }
+    if (rpcErr.message.includes("INSUFFICIENT_TICKETS")) {
+      return NextResponse.json(
+        {
+          error:
+            "You need at least 1 available Vote Ticket to submit a 24-category ballot. Claim your Daily Check-in Ticket first!",
+          code: "INSUFFICIENT_TICKETS",
+        },
+        { status: 403 }
+      );
+    }
+    if (rpcErr.message.includes("INCOMPLETE_BALLOT")) {
+      return NextResponse.json(
+        {
+          error: `All ${categories.length} categories are mandatory. Please select 1 finalist in every category.`,
+          code: "INCOMPLETE_BALLOT",
+        },
+        { status: 400 }
+      );
+    }
+    if (rpcErr.message.includes("INVALID_NOMINEE")) {
+      return NextResponse.json(
+        {
+          error:
+            "One or more selected finalists are not currently eligible Top 5 finalists.",
+          code: "INVALID_NOMINEE",
+        },
+        { status: 400 }
+      );
+    }
+    if (rpcErr.message.includes("VOTING_NOT_LIVE")) {
+      return NextResponse.json(
+        { error: "Official voting is not currently open." },
+        { status: 403 }
+      );
+    }
+    return NextResponse.json({ error: rpcErr.message }, { status: 500 });
+  }
+
+  invalidateCacheKey(CACHE_KEYS.VOTE_TOTALS);
+
+  const result = rpcData as {
+    ballot: DailyBallot;
+    wallet: VoteTicketWallet;
+  };
 
   return NextResponse.json({
-    ballot,
-    ticket: updatedTicket ?? {
-      ...ticket,
-      used_at: now.toISOString(),
-      ballot_id: ballot.id,
+    ballot: {
+      ...result.ballot,
+      votes: entries,
     },
+    wallet: result.wallet,
     votes: entries,
     today_myt: todayMyt,
   });

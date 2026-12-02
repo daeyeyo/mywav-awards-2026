@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import {
   Award,
+  Bell,
   Compass,
   LogIn,
   LogOut,
@@ -13,6 +14,7 @@ import {
   Menu,
   Radio,
   ShieldCheck,
+  Ticket,
   Trophy,
   Vote,
   X,
@@ -20,6 +22,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { PHASE_META } from "@/lib/constants";
 import { MAC_EASE, MAC_SPRING } from "@/lib/motion";
+import { useTicketCheckin } from "@/components/checkin/TicketCheckinProvider";
 import { CountdownClock } from "@/components/CountdownClock";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { cn } from "@/lib/utils";
@@ -37,6 +40,13 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
+  const {
+    loading: checkinLoading,
+    isVotingLive: checkinVotingLive,
+    wallet: checkinWallet,
+    claimedToday,
+    openModal: openCheckinModal,
+  } = useTicketCheckin();
 
   // Clear optimistic pending route as soon as navigation completes
   useEffect(() => {
@@ -128,6 +138,13 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
   const isAuthenticated = Boolean(session?.isAuthenticated);
   const isAdmin = Boolean(session?.isAdmin);
   const isVerifiedMember = Boolean(session?.isVerifiedMember);
+  const availableTickets = checkinWallet?.available_tickets ?? 0;
+  const hasUnclaimedTicket =
+    isAuthenticated &&
+    isVerifiedMember &&
+    !checkinLoading &&
+    checkinVotingLive &&
+    !claimedToday;
 
   const navItems = [
     { href: "/", label: "Overview", icon: Compass },
@@ -300,6 +317,47 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
 
             {isAuthenticated ? (
               <div className="flex items-center gap-1.5 shrink-0">
+                {isVerifiedMember && (
+                  <button
+                    type="button"
+                    onClick={openCheckinModal}
+                    title={
+                      hasUnclaimedTicket
+                        ? "Daily Vote Ticket ready to claim!"
+                        : `Ticket Inbox (${availableTickets} available)`
+                    }
+                    aria-label="Open Daily Check-in & Ticket Inbox"
+                    className={cn(
+                      "relative inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold pressable focus-ring shrink-0",
+                      hasUnclaimedTicket
+                        ? "border-gold-400/50 bg-gold-500/18 text-gold-200 shadow-[0_0_16px_rgba(212,175,55,0.25)]"
+                        : "border-white/[0.1] bg-white/[0.05] text-zinc-200 hover:bg-white/[0.1]"
+                    )}
+                  >
+                    <Bell
+                      className={cn(
+                        "h-3.5 w-3.5 shrink-0",
+                        hasUnclaimedTicket ? "text-gold-300" : "text-zinc-300"
+                      )}
+                    />
+                    {(checkinVotingLive || availableTickets > 0) && (
+                      <span className="hidden sm:inline-flex items-center gap-1 font-mono text-[11px] tabular-nums">
+                        <Ticket className="h-3 w-3 text-gold-300" />
+                        <span>{availableTickets}</span>
+                      </span>
+                    )}
+                    {hasUnclaimedTicket && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -right-0.5 -top-0.5 flex h-2.5 w-2.5"
+                      >
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-gold-300 opacity-75" />
+                        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-gold-400 ring-2 ring-[#09090D]" />
+                      </span>
+                    )}
+                  </button>
+                )}
+
                 <div
                   title={`${displayName} (${roleLabel})`}
                   className="hidden sm:inline-flex items-center gap-2 rounded-full border border-white/[0.09] bg-white/[0.04] p-1 2xl:pr-2.5 shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
@@ -397,37 +455,68 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
 
               {/* Mobile User Strip */}
               {isAuthenticated && (
-                <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <MemberAvatar
-                      src={rawAvatar}
-                      discordId={session?.discordId ?? null}
-                      alt={displayName}
-                      size={256}
-                      className="h-8 w-8 rounded-full border border-gold-400/40 shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-white truncate">
-                        {displayName}
-                      </div>
-                      <div className="text-[10px] text-zinc-400">
-                        {isAdmin
-                          ? "Admin · Verified MYWAV"
-                          : isVerifiedMember
-                            ? "Verified MYWAV Member"
-                            : "Signed In"}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <MemberAvatar
+                        src={rawAvatar}
+                        discordId={session?.discordId ?? null}
+                        alt={displayName}
+                        size={256}
+                        className="h-8 w-8 rounded-full border border-gold-400/40 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white truncate">
+                          {displayName}
+                        </div>
+                        <div className="text-[10px] text-zinc-400">
+                          {isAdmin
+                            ? "Admin · Verified MYWAV"
+                            : isVerifiedMember
+                              ? "Verified MYWAV Member"
+                              : "Signed In"}
+                        </div>
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      disabled={authBusy}
+                      className="btn-glass inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium shrink-0"
+                    >
+                      <LogOut className="h-3 w-3" />
+                      Sign Out
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    disabled={authBusy}
-                    className="btn-glass inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium shrink-0"
-                  >
-                    <LogOut className="h-3 w-3" />
-                    Sign Out
-                  </button>
+
+                  {isVerifiedMember && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileOpen(false);
+                        openCheckinModal();
+                      }}
+                      className={cn(
+                        "w-full flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold pressable",
+                        hasUnclaimedTicket
+                          ? "border-gold-400/45 bg-gold-500/15 text-gold-200"
+                          : "border-white/[0.08] bg-white/[0.04] text-zinc-200"
+                      )}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Bell className="h-3.5 w-3.5 text-gold-300" />
+                        <span>
+                          {hasUnclaimedTicket
+                            ? "Claim Daily Check-in Ticket!"
+                            : "Daily Check-in & Ticket Inbox"}
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-black/30 px-2.5 py-0.5 font-mono text-[11px] text-gold-300">
+                        <Ticket className="h-3 w-3" />
+                        {availableTickets}
+                      </span>
+                    </button>
+                  )}
                 </div>
               )}
 

@@ -2,8 +2,11 @@ import { NextResponse } from "next/server";
 import { createServerSupabaseClient, hasSupabaseEnv } from "@/lib/supabase/server";
 import { getSessionContext } from "@/lib/auth";
 import {
+  applyDevVotingSettingsOverride,
+  getEffectiveMytDateString,
+} from "@/lib/dev-voting-override";
+import {
   getEffectivePhase,
-  getMytDateString,
   getNextMytMidnightIso,
   isVotingDeployed,
   isVotingLive,
@@ -19,26 +22,28 @@ export async function GET() {
   const session = await getSessionContext();
 
   if (!hasSupabaseEnv()) {
-    const fallbackSettings: SiteSettings = {
-      id: 1,
-      current_phase: "PHASE_1_NOMINATION",
-      phase_end_at: null,
-      auto_transition: false,
-      voting_deployed: false,
-      voting_deployed_at: null,
-      voting_deployed_by: null,
-      show_live_percentages: true,
-      ceremony_title: "MYWAV Awards 2026",
-      announcement_banner: "Configure Supabase env variables to connect live data.",
-      updated_at: now.toISOString(),
-    };
+    const fallbackSettings =
+      applyDevVotingSettingsOverride({
+        id: 1,
+        current_phase: "PHASE_1_NOMINATION",
+        phase_end_at: null,
+        auto_transition: false,
+        voting_deployed: false,
+        voting_deployed_at: null,
+        voting_deployed_by: null,
+        show_live_percentages: true,
+        ceremony_title: "MYWAV Awards 2026",
+        announcement_banner:
+          "Configure Supabase env variables to connect live data.",
+        updated_at: now.toISOString(),
+      })!;
     return NextResponse.json({
       settings: fallbackSettings,
-      effective_phase: fallbackSettings.current_phase,
-      voting_deployed: false,
-      is_voting_live: false,
+      effective_phase: getEffectivePhase(fallbackSettings, now),
+      voting_deployed: isVotingDeployed(fallbackSettings),
+      is_voting_live: isVotingLive(fallbackSettings, now),
       server_now: now.toISOString(),
-      today_myt: getMytDateString(now),
+      today_myt: getEffectiveMytDateString(now),
       next_myt_midnight: getNextMytMidnightIso(now),
       categories: CATEGORIES_SEED.map((c, idx) => ({ id: idx + 1, ...c })),
       session,
@@ -51,7 +56,7 @@ export async function GET() {
     supabase.from("categories").select("*").order("sort_order", { ascending: true }),
   ]);
 
-  const settings = (settingsRow as SiteSettings | null) ?? {
+  const rawSettings = (settingsRow as SiteSettings | null) ?? {
     id: 1,
     current_phase: "PHASE_1_NOMINATION",
     phase_end_at: null,
@@ -65,13 +70,15 @@ export async function GET() {
     updated_at: now.toISOString(),
   };
 
+  const settings = applyDevVotingSettingsOverride(rawSettings) ?? rawSettings;
+
   return NextResponse.json({
     settings,
     effective_phase: getEffectivePhase(settings, now),
     voting_deployed: isVotingDeployed(settings),
     is_voting_live: isVotingLive(settings, now),
     server_now: now.toISOString(),
-    today_myt: getMytDateString(now),
+    today_myt: getEffectiveMytDateString(now),
     next_myt_midnight: getNextMytMidnightIso(now),
     categories: normalizeCategoriesDisplay((categories as Category[] | null) ?? []),
     session,

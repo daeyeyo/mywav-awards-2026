@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
   Ban,
+  BarChart3,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -45,6 +46,7 @@ import {
   toMytDatetimeLocalValue,
 } from "@/lib/time";
 import { MemberAvatar } from "@/components/MemberAvatar";
+import { InterimResultsTab } from "@/components/admin/InterimResultsTab";
 import { PageReveal } from "@/components/motion/PageReveal";
 import { SegmentedControl } from "@/components/motion/SegmentedControl";
 import { cn } from "@/lib/utils";
@@ -112,7 +114,7 @@ interface AdminDashboardClientProps {
   initialSettings: SiteSettings;
 }
 
-type AdminTab = "TALLY" | "MERGE" | "POLISH" | "NOTES";
+type AdminTab = "TALLY" | "MERGE" | "POLISH" | "NOTES" | "RESULTS";
 type PolishFilter = "ALL" | "NEEDS_TOP_5" | "READY" | "HAS_INELIGIBLE";
 
 export function AdminDashboardClient({
@@ -138,6 +140,7 @@ export function AdminDashboardClient({
     total_optional_notes: 0,
     total_official_nominees: 0,
     total_votes: 0,
+    total_ballots: 0,
     today_tickets_claimed: 0,
   });
   const [categories, setCategories] = useState<Category[]>([]);
@@ -227,6 +230,7 @@ export function AdminDashboardClient({
         total_optional_notes: data.stats?.total_optional_notes ?? 0,
         total_official_nominees: data.stats?.total_official_nominees ?? 0,
         total_votes: data.stats?.total_votes ?? 0,
+        total_ballots: data.stats?.total_ballots ?? 0,
         today_tickets_claimed: data.stats?.today_tickets_claimed ?? 0,
       });
       setMigrationNeeded(Boolean(data.migration_needed));
@@ -1104,10 +1108,10 @@ export function AdminDashboardClient({
           <span>
             Run{" "}
             <code className="rounded-lg bg-black/35 px-1.5 py-0.5 font-mono text-xs text-gold-200">
-              supabase/migrations/2026_voting_lifecycle_and_tickets.sql
+              supabase/migrations/2026_checkin_streak_wallet_and_full_ballot.sql
             </code>{" "}
-            in Supabase SQL Editor to enable eligibility reviews, deployment
-            gating, and daily vote tickets.
+            in Supabase SQL Editor to enable 7-day check-in streaks, ticket
+            wallets, and atomic 24-category voting.
           </span>
         </div>
       )}
@@ -1158,9 +1162,9 @@ export function AdminDashboardClient({
             sub: `${approvalSummary.approved} approved · ${approvalSummary.ineligible} ineligible`,
           },
           {
-            label: "Total Cast Votes",
-            val: stats.total_votes,
-            sub: `${stats.today_tickets_claimed} tickets claimed today (MYT)`,
+            label: "Ballots & Votes Cast",
+            val: stats.total_ballots,
+            sub: `${stats.total_votes} category votes · ${stats.today_tickets_claimed} check-ins today (MYT)`,
           },
         ].map((kpi) => (
           <div key={kpi.label} className="panel-card rounded-2xl p-5 space-y-1.5">
@@ -1541,6 +1545,11 @@ export function AdminDashboardClient({
                 value: "NOTES",
                 label: `Tab 4 · Optional Notes (${optionalNotes.length})`,
                 icon: MessageSquare,
+              },
+              {
+                value: "RESULTS",
+                label: "Tab 5 · Interim Voting Results",
+                icon: BarChart3,
               },
             ]}
           />
@@ -2632,6 +2641,9 @@ export function AdminDashboardClient({
               })}
             </div>
           </div>
+        ) : activeTab === "RESULTS" ? (
+          /* TAB 5: ANONYMOUS INTERIM VOTING RESULTS */
+          <InterimResultsTab />
         ) : (
           /* TAB 4: ALL SUBMITTED OPTIONAL NOTES / REASONS */
           <div className="panel-card rounded-2xl p-5 space-y-4">

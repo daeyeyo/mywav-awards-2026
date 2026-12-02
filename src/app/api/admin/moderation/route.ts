@@ -41,8 +41,10 @@ export async function GET() {
     membersCountRes,
     officialNomineesRes,
     { count: voteCount },
+    { count: ballotCount },
     reviewsRes,
-    ticketsRes,
+    checkinClaimsRes,
+    legacyTicketsRes,
   ] = await Promise.all([
     getCachedCategories(admin),
     fetchAllRows<Nomination>((from, to) =>
@@ -67,6 +69,7 @@ export async function GET() {
         .range(from, to)
     ),
     admin.from("votes").select("*", { count: "exact", head: true }),
+    admin.from("daily_ballots").select("*", { count: "exact", head: true }),
     fetchAllRows<NominationReview>((from, to) =>
       admin
         .from("nomination_reviews")
@@ -74,6 +77,10 @@ export async function GET() {
         .order("id", { ascending: true })
         .range(from, to)
     ),
+    admin
+      .from("daily_checkin_claims")
+      .select("*", { count: "exact", head: true })
+      .eq("claim_date_myt", todayMyt),
     admin
       .from("daily_vote_tickets")
       .select("*", { count: "exact", head: true })
@@ -88,17 +95,18 @@ export async function GET() {
     return NextResponse.json({ error: queryError.message }, { status: 500 });
   }
 
+  const missingCheckinTable = Boolean(
+    checkinClaimsRes.error &&
+      (checkinClaimsRes.error.code === "42P01" ||
+        checkinClaimsRes.error.message.includes("daily_checkin_claims"))
+  );
+
   const migrationNeeded =
     Boolean(
       reviewsRes.error &&
         (reviewsRes.error.code === "42P01" ||
           reviewsRes.error.message.includes("nomination_reviews"))
-    ) ||
-    Boolean(
-      ticketsRes.error &&
-        (ticketsRes.error.code === "42P01" ||
-          ticketsRes.error.message.includes("daily_vote_tickets"))
-    );
+    ) || missingCheckinTable;
 
   const nomList = nominationsRes.data;
   const referencedMemberIds = new Set<string>();
@@ -441,6 +449,10 @@ export async function GET() {
     (b.updated_at || b.created_at).localeCompare(a.updated_at || a.created_at)
   );
 
+  const todayCheckinsCount = missingCheckinTable
+    ? (legacyTicketsRes.count ?? 0)
+    : (checkinClaimsRes.count ?? 0);
+
   return NextResponse.json({
     stats: {
       total_members: membersCountRes.count ?? 0,
@@ -448,7 +460,8 @@ export async function GET() {
       total_optional_notes: optionalNotes.length,
       total_official_nominees: officialList.length,
       total_votes: voteCount ?? 0,
-      today_tickets_claimed: ticketsRes.count ?? 0,
+      total_ballots: ballotCount ?? 0,
+      today_tickets_claimed: todayCheckinsCount,
     },
     migration_needed: migrationNeeded,
     categories: catList,

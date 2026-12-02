@@ -6,10 +6,17 @@ import confetti from "canvas-confetti";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
+  ArrowDown,
   Award,
+  Bell,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  Compass,
   EyeOff,
+  FileImage,
+  Flame,
   Loader2,
   Lock,
   RotateCcw,
@@ -21,21 +28,23 @@ import {
 } from "lucide-react";
 import { TIER_META } from "@/lib/constants";
 import { DURATIONS, MAC_EASE, prefersReducedMotion } from "@/lib/motion";
+import { formatMytDateTime } from "@/lib/time";
 import { AuthGateCard } from "@/components/AuthGateCard";
 import { CountdownClock } from "@/components/CountdownClock";
+import { useTicketCheckin } from "@/components/checkin/TicketCheckinProvider";
 import { PageReveal } from "@/components/motion/PageReveal";
 import { SegmentedControl } from "@/components/motion/SegmentedControl";
 import { FinalistCard } from "@/components/vote/FinalistCard";
-import { VoteReceiptModal } from "@/components/vote/VoteReceiptModal";
+import { VotingCertificateModal } from "@/components/vote/VotingCertificateModal";
 import { cn } from "@/lib/utils";
 import type {
+  BallotWithVotes,
   Category,
   CategoryTier,
-  DailyBallot,
-  DailyVoteTicket,
   EventPhase,
   OfficialNominee,
   SessionContextData,
+  VoteTicketWallet,
 } from "@/types/database";
 
 interface VotingPortalClientProps {
@@ -45,6 +54,15 @@ interface VotingPortalClientProps {
 const TIERS: CategoryTier[] = ["TIER_1", "TIER_2", "TIER_3"];
 
 export function VotingPortalClient({ session }: VotingPortalClientProps) {
+  const {
+    wallet: contextWallet,
+    claimedToday: contextClaimedToday,
+    effectiveStreak,
+    openModal: openCheckinModal,
+    syncWallet,
+    refreshWallet,
+  } = useTicketCheckin();
+
   const [loading, setLoading] = useState(true);
   const [effectivePhase, setEffectivePhase] = useState<EventPhase>(
     "PHASE_1_NOMINATION"
@@ -56,66 +74,92 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
   const [nextResetAt, setNextResetAt] = useState<string | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [nominees, setNominees] = useState<OfficialNominee[]>([]);
-  const [todayTicket, setTodayTicket] = useState<DailyVoteTicket | null>(null);
-  const [todayBallot, setTodayBallot] = useState<DailyBallot | null>(null);
+  const [localWallet, setLocalWallet] = useState<VoteTicketWallet | null>(null);
+  const [localClaimedToday, setLocalClaimedToday] = useState(false);
+  const [recentBallots, setRecentBallots] = useState<BallotWithVotes[]>([]);
+  const [migrationNeeded, setMigrationNeeded] = useState(false);
+  const [devOverrideActive, setDevOverrideActive] = useState(false);
+  const [devMockMytDate, setDevMockMytDate] = useState<string | null>(null);
+  const [resettingDevSandbox, setResettingDevSandbox] = useState(false);
   const [picks, setPicks] = useState<Record<number, string>>({});
 
   const [tierFilter, setTierFilter] = useState<CategoryTier | "ALL">("ALL");
   const [unvotedOnly, setUnvotedOnly] = useState(false);
+  const [showMissingBar, setShowMissingBar] = useState(false);
+  const [showBallotHistory, setShowBallotHistory] = useState(false);
+  const [highlightedCatId, setHighlightedCatId] = useState<number | null>(null);
 
-  const [claimingTicket, setClaimingTicket] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [stampOverlay, setStampOverlay] = useState(false);
-  const [receiptOpen, setReceiptOpen] = useState(false);
+  const [certificateOpen, setCertificateOpen] = useState(false);
+  const [activeCertificateBallotId, setActiveCertificateBallotId] = useState<
+    string | null
+  >(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const stampTimerRef = useRef<number | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (stampTimerRef.current !== null) {
         window.clearTimeout(stampTimerRef.current);
       }
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
     };
   }, []);
 
-  const loadBallotData = async (options?: { silent?: boolean }) => {
-    if (!options?.silent) {
-      setLoading(true);
-    }
-    try {
-      const res = await fetch("/api/vote/ballot");
-      if (!res.ok) return;
-      const data = await res.json();
-      setEffectivePhase(data.effective_phase ?? "PHASE_1_NOMINATION");
-      setVotingDeployed(Boolean(data.voting_deployed));
-      setIsVotingLive(Boolean(data.is_voting_live));
-      setShowPercentages(Boolean(data.show_percentages));
-      setTodayMyt(data.today_myt ?? "");
-      setNextResetAt(data.next_reset_at ?? null);
-      setCategories(data.categories ?? []);
-      setNominees(data.nominees ?? []);
-      setTodayTicket(data.today_ticket ?? null);
-      setTodayBallot(data.today_ballot ?? null);
-
-      if (Array.isArray(data.today_votes) && data.today_votes.length > 0) {
-        const existingPicks: Record<number, string> = {};
-        for (const v of data.today_votes) {
-          existingPicks[v.category_id] = v.nominee_id;
-        }
-        setPicks(existingPicks);
-      } else {
-        setPicks({});
-      }
-    } finally {
+  const loadBallotData = useCallback(
+    async (options?: { silent?: boolean }) => {
       if (!options?.silent) {
-        setLoading(false);
+        setLoading(true);
       }
-    }
-  };
+      try {
+        const res = await fetch("/api/vote/ballot", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        setEffectivePhase(data.effective_phase ?? "PHASE_1_NOMINATION");
+        setVotingDeployed(Boolean(data.voting_deployed));
+        setIsVotingLive(Boolean(data.is_voting_live));
+        setShowPercentages(Boolean(data.show_percentages));
+        setTodayMyt(data.today_myt ?? "");
+        setNextResetAt(data.next_reset_at ?? null);
+        setCategories(data.categories ?? []);
+        setNominees(data.nominees ?? []);
+        setLocalWallet(data.wallet ?? null);
+        setLocalClaimedToday(Boolean(data.claimed_today));
+        setRecentBallots(
+          Array.isArray(data.recent_ballots) ? data.recent_ballots : []
+        );
+        setMigrationNeeded(Boolean(data.migration_needed));
+        setDevOverrideActive(Boolean(data.dev_override_active));
+        setDevMockMytDate(
+          typeof data.dev_mock_myt_date === "string"
+            ? data.dev_mock_myt_date
+            : null
+        );
+        if (data.wallet) {
+          syncWallet(data.wallet);
+        }
+      } finally {
+        if (!options?.silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [syncWallet]
+  );
 
   useEffect(() => {
     void loadBallotData();
-  }, []);
+  }, [loadBallotData]);
+
+  // Prefer freshest wallet state between context (from header/modal check-in) and local fetch
+  const effectiveWallet = contextWallet ?? localWallet;
+  const claimedToday = contextClaimedToday || localClaimedToday;
+  const availableTickets = effectiveWallet?.available_tickets ?? 0;
+  const hasTicketToSubmit = availableTickets >= 1;
 
   const nomineesByCategory = useMemo(() => {
     const map: Record<number, OfficialNominee[]> = {};
@@ -126,20 +170,18 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
     return map;
   }, [nominees]);
 
-  const pickedNomineeByCategory = useMemo(() => {
-    const byId = new Map<string, OfficialNominee>();
-    for (const n of nominees) byId.set(n.id, n);
-    const out: Record<number, OfficialNominee | undefined> = {};
-    for (const [catStr, nomId] of Object.entries(picks)) {
-      out[Number(catStr)] = byId.get(nomId);
-    }
-    return out;
-  }, [nominees, picks]);
-
-  const daesangCategories = useMemo(
-    () => categories.filter((c) => c.tier === "TIER_3"),
-    [categories]
+  const missingCategories = useMemo(
+    () => categories.filter((c) => !picks[c.id]),
+    [categories, picks]
   );
+
+  const selectedCount = categories.length - missingCategories.length;
+  const allCategoriesSelected =
+    categories.length > 0 && missingCategories.length === 0;
+  const progressPct =
+    categories.length > 0
+      ? Math.round((selectedCount / categories.length) * 100)
+      : 0;
 
   const visibleTiers = useMemo(
     () =>
@@ -169,18 +211,9 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
     [visibleTiers, categoriesByTier]
   );
 
-  const hasClaimedTicket = Boolean(todayTicket);
-  const alreadyVotedToday = Boolean(todayBallot || todayTicket?.used_at);
-
   const togglePick = useCallback(
     (categoryId: number, nomineeId: string) => {
-      if (!isVotingLive || alreadyVotedToday) return;
-      if (!hasClaimedTicket) {
-        setErrorMsg(
-          "Please claim your Daily Vote Ticket for today (MYT) first before selecting a nominee."
-        );
-        return;
-      }
+      if (!isVotingLive) return;
       setErrorMsg(null);
       setPicks((prev) => {
         if (prev[categoryId] === nomineeId) {
@@ -191,8 +224,31 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
         return { ...prev, [categoryId]: nomineeId };
       });
     },
-    [isVotingLive, alreadyVotedToday, hasClaimedTicket]
+    [isVotingLive]
   );
+
+  const jumpToCategory = useCallback((categoryId: number) => {
+    setTierFilter("ALL");
+    setUnvotedOnly(false);
+    setHighlightedCatId(categoryId);
+
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedCatId(null);
+      highlightTimerRef.current = null;
+    }, 2200);
+
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        const el = document.getElementById(`category-${categoryId}`);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }, 60);
+    });
+  }, []);
 
   if (!session.isAuthenticated || !session.isVerifiedMember) {
     return (
@@ -207,46 +263,30 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
   }
 
   const isBlind = effectivePhase === "PHASE_4_BLIND";
-  const canVoteNow = isVotingLive && hasClaimedTicket && !alreadyVotedToday;
-  const selectedCount = Object.keys(picks).length;
-
-  const handleClaimTicket = async () => {
-    if (!isVotingLive) return;
-    setClaimingTicket(true);
-    setErrorMsg(null);
-    try {
-      const res = await fetch("/api/vote/ticket", { method: "POST" });
-      const json = await res.json();
-      if (!res.ok) {
-        setErrorMsg(json.error || "Failed to claim Daily Vote Ticket.");
-        if (json.ticket) {
-          setTodayTicket(json.ticket);
-        }
-        return;
-      }
-      setTodayTicket(json.ticket ?? null);
-    } finally {
-      setClaimingTicket(false);
-    }
-  };
 
   const handleCastBallot = async () => {
-    if (!hasClaimedTicket) {
+    if (!hasTicketToSubmit) {
       setErrorMsg(
-        "Claim your Daily Vote Ticket for today (MYT) before casting your ballot."
+        claimedToday
+          ? "You have 0 Vote Tickets remaining. Come back after 00:00 MYT for your next daily check-in!"
+          : "You need at least 1 Vote Ticket to submit a ballot. Claim today's check-in ticket first!"
       );
+      if (!claimedToday) openCheckinModal();
       return;
     }
-    if (alreadyVotedToday) {
+
+    if (!allCategoriesSelected) {
+      setShowMissingBar(true);
+      const firstMissing = missingCategories[0];
       setErrorMsg(
-        "Your Daily Vote Ticket for today (MYT) has already been used. Come back after 00:00 MYT!"
+        `All ${categories.length} categories are mandatory! ${missingCategories.length} categor${missingCategories.length === 1 ? "y is" : "ies are"} still unvoted.`
       );
+      if (firstMissing) {
+        jumpToCategory(firstMissing.id);
+      }
       return;
     }
-    if (selectedCount === 0) {
-      setErrorMsg("Select at least 1 nominee before casting your ballot.");
-      return;
-    }
+
     setSubmitting(true);
     setErrorMsg(null);
 
@@ -259,11 +299,32 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
       const json = await res.json();
       if (!res.ok) {
         setErrorMsg(json.error || "Failed to cast ballot.");
+        if (
+          json.code === "INCOMPLETE_BALLOT" &&
+          Array.isArray(json.missing_categories) &&
+          json.missing_categories.length > 0
+        ) {
+          setShowMissingBar(true);
+          jumpToCategory(json.missing_categories[0].id);
+        }
         return;
       }
 
-      setTodayBallot(json.ballot);
-      if (json.ticket) setTodayTicket(json.ticket);
+      const createdBallot = json.ballot as BallotWithVotes;
+      setRecentBallots((prev) => [createdBallot, ...prev]);
+      setActiveCertificateBallotId(createdBallot.id);
+
+      if (json.wallet) {
+        setLocalWallet(json.wallet);
+        syncWallet(json.wallet);
+      }
+      void refreshWallet();
+
+      // Clear selections immediately so user can cast another ballot if they hold extra tickets
+      setPicks({});
+      setUnvotedOnly(false);
+      setShowMissingBar(false);
+
       setStampOverlay(true);
 
       if (!prefersReducedMotion()) {
@@ -280,13 +341,46 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
       }
       stampTimerRef.current = window.setTimeout(() => {
         setStampOverlay(false);
-        setReceiptOpen(true);
+        setCertificateOpen(true);
         stampTimerRef.current = null;
       }, 750);
 
       void loadBallotData({ silent: true });
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleQuickFillAll = () => {
+    if (!devOverrideActive) return;
+    setErrorMsg(null);
+    setPicks((prev) => {
+      const next = { ...prev };
+      for (const cat of categories) {
+        if (!next[cat.id]) {
+          const list = nomineesByCategory[cat.id] ?? [];
+          if (list.length > 0) {
+            next[cat.id] = list[0].id;
+          }
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleResetDevSandbox = async () => {
+    if (!devOverrideActive) return;
+    setResettingDevSandbox(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/vote/ticket", { method: "DELETE" });
+      if (res.ok) {
+        setPicks({});
+        setRecentBallots([]);
+        await Promise.all([loadBallotData({ silent: true }), refreshWallet()]);
+      }
+    } finally {
+      setResettingDevSandbox(false);
     }
   };
 
@@ -351,20 +445,30 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
           {!isCeremony && (
             <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4 text-left text-xs text-zinc-300 space-y-1.5">
               <div className="font-semibold text-gold-300">
-                When Voting Deploys:
+                When the 7-Day Voting Phase Deploys:
               </div>
               <ul className="list-disc pl-4 space-y-1 text-zinc-400">
                 <li>
-                  Claim <strong className="text-zinc-200">1 Daily Vote Ticket</strong>{" "}
-                  per day (resets at{" "}
-                  <strong className="text-zinc-200">00:00 MYT / UTC+8</strong>).
+                  Check in daily (resets{" "}
+                  <strong className="text-zinc-200">00:00 MYT / UTC+8</strong>)
+                  to earn <strong className="text-zinc-200">+1 Vote Ticket</strong>{" "}
+                  plus consecutive streak bonuses (Day 3: +1, Day 5: +1, Day 7:
+                  +2).
                 </li>
                 <li>
-                  Vote for{" "}
+                  Spend <strong className="text-zinc-200">1 Ticket</strong> per
+                  complete ballot:{" "}
                   <strong className="text-zinc-200">
-                    1 out of 5 admin-approved nominees
+                    1 out of 5 finalists across all 24 mandatory categories
+                  </strong>
+                  .
+                </li>
+                <li>
+                  Receive a downloadable{" "}
+                  <strong className="text-zinc-200">
+                    3-page Official Voting Certificate
                   </strong>{" "}
-                  per category.
+                  immediately after every ballot.
                 </li>
               </ul>
             </div>
@@ -397,6 +501,19 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                 Enter Ceremony Hub
               </Link>
             )}
+            {isCeremony && recentBallots.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveCertificateBallotId(recentBallots[0].id);
+                  setCertificateOpen(true);
+                }}
+                className="btn-glass inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs sm:text-sm font-semibold"
+              >
+                <FileImage className="h-4 w-4 text-gold-300" />
+                Download My Voting Certificates ({recentBallots.length})
+              </button>
+            )}
           </div>
 
           {!isCeremony && votingDeployed === false && (
@@ -405,12 +522,25 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
             </p>
           )}
         </div>
+
+        {recentBallots.length > 0 && (
+          <VotingCertificateModal
+            open={certificateOpen}
+            onClose={() => setCertificateOpen(false)}
+            ballots={recentBallots}
+            activeBallotId={activeCertificateBallotId}
+            onSelectBallot={setActiveCertificateBallotId}
+            categories={categories}
+            nominees={nominees}
+            session={session}
+          />
+        )}
       </div>
     );
   }
 
   return (
-    <PageReveal className="mx-auto max-w-[1380px] px-4 py-8 sm:py-10 pb-40 lg:pb-32 space-y-6">
+    <PageReveal className="mx-auto max-w-[1380px] px-4 py-8 sm:py-10 pb-44 lg:pb-36 space-y-6">
       {/* Gold Stamp Confirmation Overlay */}
       <AnimatePresence>
         {stampOverlay && (
@@ -426,7 +556,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                 stampTimerRef.current = null;
               }
               setStampOverlay(false);
-              setReceiptOpen(true);
+              setCertificateOpen(true);
             }}
             className="fixed inset-0 z-50 flex cursor-pointer items-center justify-center bg-black/75 backdrop-blur-xl"
           >
@@ -442,7 +572,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                 OFFICIAL BALLOT CAST
               </div>
               <div className="mt-1 font-mono text-xs text-zinc-300">
-                VERIFIED · MYWAV AWARDS 2026
+                24/24 CATEGORIES · MYWAV AWARDS 2026
               </div>
             </motion.div>
           </motion.div>
@@ -471,17 +601,21 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
             )}
           </div>
           <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-white">
-            Cast Your Daily Ballot
+            Cast Your 24-Category Ballot
           </h1>
           <p className="text-xs sm:text-sm text-zinc-300 max-w-2xl leading-relaxed">
-            Claim <strong className="text-white">1 Daily Vote Ticket</strong>{" "}
-            per day (resets at{" "}
-            <strong className="text-white">00:00 MYT / UTC+8</strong>) and vote
-            for <strong className="text-gold-200">1 of 5</strong>{" "}
-            admin-approved finalists per category.{" "}
+            <strong className="text-white">
+              1 Vote Ticket = 1 complete 24-category ballot.
+            </strong>{" "}
+            Select strictly <strong className="text-gold-200">1 of 5</strong>{" "}
+            deployed finalists in{" "}
+            <strong className="text-white">
+              every one of the {categories.length || 24} mandatory categories
+            </strong>
+            .{" "}
             {isBlind
               ? "Live percentages are hidden during the blind finale!"
-              : "Skipping categories is allowed."}
+              : "Tickets carry over across the 7-day voting phase until spent."}
           </p>
         </div>
 
@@ -489,107 +623,235 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
           <div className="rounded-2xl border border-white/[0.1] bg-white/[0.04] px-4 py-3.5 space-y-1.5 min-w-[215px]">
             <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
               <Clock className="h-3.5 w-3.5 text-gold-300" />
-              Daily Reset (00:00 MYT)
+              Daily Check-in Reset (00:00 MYT)
             </div>
             <CountdownClock targetIso={nextResetAt} compact />
             <div className="text-[10px] font-mono tabular-nums text-zinc-500">
-              Ballot Date: {todayMyt}
+              MYT Date: {todayMyt}
             </div>
           </div>
 
-          {alreadyVotedToday && todayBallot && (
+          {recentBallots.length > 0 && (
             <button
               type="button"
-              onClick={() => setReceiptOpen(true)}
+              onClick={() => {
+                setActiveCertificateBallotId(recentBallots[0].id);
+                setCertificateOpen(true);
+              }}
               className="btn-gold inline-flex items-center justify-center gap-2 rounded-full px-5 py-3.5 text-xs sm:text-sm"
             >
-              <Ticket className="h-4 w-4" />
-              View Today&apos;s Receipt
+              <FileImage className="h-4 w-4" />
+              Certificates ({recentBallots.length})
             </button>
           )}
         </div>
       </div>
 
-      {/* Daily Vote Ticket Check-In Banner */}
-      {!hasClaimedTicket && !alreadyVotedToday ? (
-        <div className="rounded-2xl border border-gold-400/40 bg-gradient-to-r from-gold-500/14 via-white/[0.04] to-white/[0.02] backdrop-blur-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[inset_0_1px_0_rgba(245,223,150,0.16),0_12px_35px_rgba(212,175,55,0.1)]">
-          <div className="flex items-start gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-gold-400/45 bg-gold-500/15 text-gold-300 shrink-0">
-              <Ticket className="h-5 w-5" />
+      {devOverrideActive && (
+        <div className="rounded-2xl border border-indigo-400/40 bg-indigo-500/12 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="space-y-0.5">
+            <div className="font-mono font-bold uppercase tracking-[0.12em] text-indigo-200">
+              Local Dev Override Active · Sandbox Mode (No Live DB Writes)
             </div>
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-display text-base sm:text-lg font-bold text-white">
-                  Step 1 · Claim Today&apos;s Daily Vote Ticket
-                </span>
-                <span className="rounded-full border border-gold-400/35 bg-gold-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-gold-200">
-                  {todayMyt} · MYT
-                </span>
-              </div>
-              <p className="text-xs text-zinc-300 leading-relaxed">
-                Each Malaysian WAV Community member receives{" "}
-                <strong className="text-white">1 Daily Vote Ticket</strong>{" "}
-                per MYT day (00:00 UTC+8 reset). Claim yours now to unlock your{" "}
-                <strong className="text-white">1-out-of-5</strong> ballot.
-              </p>
+            <div className="text-[11px] text-indigo-200/80">
+              Voting phase forced locally · Active MYT Date:{" "}
+              <code className="font-mono font-bold text-white">{todayMyt}</code>
+              {devMockMytDate ? " (DEV_MOCK_MYT_DATE)" : " (Live MYT Clock)"}
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled={claimingTicket}
-            onClick={handleClaimTicket}
-            className="btn-gold inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-xs sm:text-sm shrink-0"
-          >
-            {claimingTicket ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Ticket className="h-4 w-4" />
-            )}
-            Claim Daily Vote Ticket
-          </button>
-        </div>
-      ) : alreadyVotedToday ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-3.5 text-xs sm:text-sm text-emerald-200">
-          <div className="flex items-center gap-2.5">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>
-              Daily Vote Ticket{" "}
-              {todayTicket?.ticket_code && (
-                <code className="rounded-lg bg-black/35 px-2 py-0.5 font-mono text-xs text-gold-200">
-                  {todayTicket.ticket_code}
-                </code>
-              )}{" "}
-              used for <strong className="font-mono">{todayMyt}</strong>! Come
-              back after 00:00 MYT to claim tomorrow&apos;s ticket.
-            </span>
-          </div>
-          {todayBallot && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setReceiptOpen(true)}
-              className="text-xs font-bold underline text-gold-300 hover:text-gold-200"
+              onClick={handleQuickFillAll}
+              className="btn-glass inline-flex items-center gap-1.5 rounded-full border-indigo-300/35 bg-indigo-500/20 px-3.5 py-1.5 text-xs font-semibold text-indigo-100 hover:bg-indigo-500/30"
             >
-              Open PNG Receipt
+              <Sparkles className="h-3.5 w-3.5 text-gold-300" />
+              Quick-Fill All 24 Picks
             </button>
-          )}
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gold-400/35 bg-gold-500/10 px-4 py-3.5 text-xs sm:text-sm text-gold-100">
-          <div className="flex items-center gap-2.5">
-            <Ticket className="h-4 w-4 text-gold-300 shrink-0" />
-            <span>
-              Daily Vote Ticket Active:{" "}
-              <code className="rounded-lg bg-black/40 px-2 py-0.5 font-mono text-xs font-bold text-gold-300">
-                {todayTicket?.ticket_code}
-              </code>{" "}
-              · Pick <strong className="text-white">1 out of 5</strong>{" "}
-              finalists per category, then cast your ballot.
-            </span>
+            <button
+              type="button"
+              disabled={resettingDevSandbox}
+              onClick={handleResetDevSandbox}
+              className="btn-glass inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-zinc-200"
+            >
+              {resettingDevSandbox ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RotateCcw className="h-3.5 w-3.5" />
+              )}
+              Reset Dev Sandbox
+            </button>
           </div>
-          <span className="font-mono text-[11px] text-emerald-300 font-semibold">
-            READY TO VOTE
+        </div>
+      )}
+
+      {migrationNeeded && (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-xs sm:text-sm text-amber-200">
+          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-300" />
+          <span>
+            Run{" "}
+            <code className="rounded-lg bg-black/35 px-1.5 py-0.5 font-mono text-xs text-gold-200">
+              supabase/migrations/2026_checkin_streak_wallet_and_full_ballot.sql
+            </code>{" "}
+            in Supabase SQL Editor to enable check-in streaks, ticket wallets,
+            and full 24-category atomic ballots.
           </span>
+        </div>
+      )}
+
+      {/* Ticket Wallet & Daily Check-in Status Banner */}
+      <div
+        className={cn(
+          "rounded-2xl border p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 backdrop-blur-xl",
+          hasTicketToSubmit
+            ? "border-gold-400/40 bg-gradient-to-r from-gold-500/14 via-white/[0.04] to-white/[0.02] shadow-[inset_0_1px_0_rgba(245,223,150,0.16)]"
+            : "border-amber-400/35 bg-gradient-to-r from-amber-500/12 via-white/[0.03] to-white/[0.02]"
+        )}
+      >
+        <div className="flex items-start gap-3.5">
+          <div
+            className={cn(
+              "flex h-11 w-11 items-center justify-center rounded-2xl border shrink-0",
+              hasTicketToSubmit
+                ? "border-gold-400/45 bg-gold-500/15 text-gold-300"
+                : "border-amber-400/45 bg-amber-500/15 text-amber-300"
+            )}
+          >
+            <Ticket className="h-5 w-5" />
+          </div>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-display text-base sm:text-lg font-bold text-white">
+                Ticket Wallet:{" "}
+                <span className="font-mono text-gold-300">
+                  {availableTickets}
+                </span>{" "}
+                {availableTickets === 1 ? "Ticket" : "Tickets"} Available
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                <Flame className="h-3 w-3 text-amber-400" />
+                {effectiveStreak}d Streak
+              </span>
+              {claimedToday ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                  <CheckCircle2 className="h-3 w-3" />
+                  Today Claimed
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full border border-gold-400/45 bg-gold-500/20 px-2.5 py-0.5 text-[10px] font-bold text-gold-200">
+                  Daily Ticket Unclaimed
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              {hasTicketToSubmit
+                ? `You have ${availableTickets} Vote Ticket${availableTickets === 1 ? "" : "s"} ready. Complete all ${categories.length || 24} categories below to cast a ballot (consumes 1 ticket).`
+                : claimedToday
+                  ? "You have spent all available tickets for now. Return after 00:00 MYT to claim tomorrow's Daily Check-in Ticket!"
+                  : "Claim today's Daily Check-in Ticket (+streak bonuses on Days 3, 5 & 7) before submitting your 24-category ballot."}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={openCheckinModal}
+            className={cn(
+              "inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-xs sm:text-sm font-semibold",
+              !claimedToday ? "btn-gold" : "btn-glass"
+            )}
+          >
+            <Bell className="h-4 w-4" />
+            {!claimedToday
+              ? "Claim Today's Check-in Ticket"
+              : "Open Ticket Inbox & Streak"}
+          </button>
+        </div>
+      </div>
+
+      {/* Recent Ballots & 3-Page Voting Certificates Strip */}
+      {recentBallots.length > 0 && (
+        <div className="panel-card rounded-2xl p-4 space-y-3">
+          <button
+            type="button"
+            onClick={() => setShowBallotHistory((prev) => !prev)}
+            className="flex w-full items-center justify-between gap-3 text-left"
+          >
+            <div className="flex items-center gap-2.5">
+              <FileImage className="h-4 w-4 text-gold-300 shrink-0" />
+              <div>
+                <div className="text-xs sm:text-sm font-bold text-white">
+                  Your Submitted Ballots &amp; 3-Page Voting Certificates (
+                  {recentBallots.length})
+                </div>
+                <div className="text-[11px] text-zinc-400">
+                  Download high-resolution 3-page PNG certificates for any
+                  completed ballot.
+                </div>
+              </div>
+            </div>
+            <span className="btn-glass inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold shrink-0">
+              {showBallotHistory ? (
+                <>
+                  Hide <ChevronUp className="h-3.5 w-3.5" />
+                </>
+              ) : (
+                <>
+                  View Ballots <ChevronDown className="h-3.5 w-3.5" />
+                </>
+              )}
+            </span>
+          </button>
+
+          <AnimatePresence>
+            {showBallotHistory && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: DURATIONS.fast, ease: MAC_EASE }}
+                className="overflow-hidden"
+              >
+                <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-white/[0.02] mt-1">
+                  {recentBallots.map((b, idx) => (
+                    <div
+                      key={b.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                        <span className="rounded-full border border-gold-400/35 bg-gold-500/12 px-2.5 py-0.5 font-mono text-[10px] font-bold text-gold-200">
+                          Ballot #{b.ballot_number ?? recentBallots.length - idx}
+                        </span>
+                        <code className="font-mono text-xs font-bold text-white">
+                          {b.receipt_code}
+                        </code>
+                        <span className="text-[11px] text-zinc-400">
+                          {formatMytDateTime(b.created_at)}
+                        </span>
+                        <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                          {b.categories_voted}/{categories.length || 24} Cats
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveCertificateBallotId(b.id);
+                          setCertificateOpen(true);
+                        }}
+                        className="btn-glass inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-semibold text-gold-200 hover:border-gold-400/40"
+                      >
+                        <FileImage className="h-3.5 w-3.5 text-gold-300" />
+                        Download 3-Page Certificate
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       )}
 
@@ -609,46 +871,120 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
         )}
       </AnimatePresence>
 
-      {/* macOS Segmented Tier & Ballot Progress Toolbar */}
-      <div className="segmented-track flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl p-2">
-        <div className="flex flex-wrap items-center gap-1">
-          <SegmentedControl
-            layoutId="vote-tier-pill"
-            value={tierFilter}
-            onChange={(val) => setTierFilter(val)}
-            options={[
-              { value: "ALL", label: `All (${categories.length})` },
-              { value: "TIER_1", label: "Special" },
-              { value: "TIER_2", label: "Bonsang" },
-              { value: "TIER_3", label: "Daesang" },
-            ]}
-          />
+      {/* Mandatory 24-Category Progress & Quick-Jump Toolbar */}
+      <div className="segmented-track rounded-2xl p-3 space-y-2.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <SegmentedControl
+              layoutId="vote-tier-pill"
+              value={tierFilter}
+              onChange={(val) => setTierFilter(val)}
+              options={[
+                { value: "ALL", label: `All (${categories.length})` },
+                { value: "TIER_1", label: "Special" },
+                { value: "TIER_2", label: "Bonsang" },
+                { value: "TIER_3", label: "Daesang" },
+              ]}
+            />
 
-          {!alreadyVotedToday && (
-            <>
-              <div className="hidden sm:block h-4 w-px bg-white/[0.1] mx-1.5" />
+            <div className="hidden sm:block h-4 w-px bg-white/[0.1] mx-1" />
+
+            <button
+              type="button"
+              onClick={() => setUnvotedOnly((prev) => !prev)}
+              className={cn(
+                "h-8 rounded-full px-3.5 text-xs font-medium pressable focus-ring",
+                unvotedOnly
+                  ? "border border-white/[0.14] bg-white/[0.12] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
+                  : "border border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+              )}
+            >
+              Unvoted Only ({missingCategories.length})
+            </button>
+
+            {missingCategories.length > 0 && (
               <button
                 type="button"
-                onClick={() => setUnvotedOnly((prev) => !prev)}
+                onClick={() => setShowMissingBar((prev) => !prev)}
                 className={cn(
-                  "h-8 rounded-full px-3.5 text-xs font-medium pressable focus-ring",
-                  unvotedOnly
-                    ? "border border-white/[0.14] bg-white/[0.12] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
-                    : "border border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                  "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold pressable",
+                  showMissingBar
+                    ? "border-amber-400/45 bg-amber-500/20 text-amber-200"
+                    : "border-amber-400/25 bg-amber-500/10 text-amber-300 hover:bg-amber-500/18"
                 )}
               >
-                Unvoted Only
+                <Compass className="h-3.5 w-3.5" />
+                <span>Missing ({missingCategories.length})</span>
+                {showMissingBar ? (
+                  <ChevronUp className="h-3 w-3" />
+                ) : (
+                  <ChevronDown className="h-3 w-3" />
+                )}
               </button>
-            </>
-          )}
+            )}
+          </div>
+
+          <div className="flex items-center gap-3 px-2 font-mono text-xs tabular-nums">
+            <div className="w-28 h-2 overflow-hidden rounded-full bg-white/[0.08]">
+              <div
+                className={cn(
+                  "h-full origin-left rounded-full transition-transform duration-200",
+                  allCategoriesSelected
+                    ? "bg-emerald-400"
+                    : "bg-gradient-to-r from-gold-400 to-amber-200"
+                )}
+                style={{ transform: `scaleX(${progressPct / 100})` }}
+              />
+            </div>
+            <span
+              className={cn(
+                "font-semibold whitespace-nowrap",
+                allCategoriesSelected ? "text-emerald-300" : "text-zinc-300"
+              )}
+            >
+              <strong
+                className={
+                  allCategoriesSelected ? "text-emerald-300" : "text-gold-300"
+                }
+              >
+                {selectedCount}
+              </strong>{" "}
+              / {categories.length} categories selected
+            </span>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3 px-3 font-mono text-xs tabular-nums text-zinc-400">
-          <span>
-            <strong className="text-gold-300">{selectedCount}</strong> /{" "}
-            {categories.length} selected
-          </span>
-        </div>
+        {/* Quick-Jump Missing Categories Chip Bar */}
+        <AnimatePresence>
+          {showMissingBar && missingCategories.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: DURATIONS.micro, ease: MAC_EASE }}
+              className="overflow-hidden border-t border-white/[0.07] pt-2.5"
+            >
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-200/90 mb-1.5">
+                Quick-Jump to Unvoted Mandatory Categories:
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {missingCategories.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => jumpToCategory(c.id)}
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20 pressable"
+                  >
+                    <span className="font-mono font-bold text-gold-300">
+                      #{String(c.sort_order).padStart(2, "0")}
+                    </span>
+                    <span className="max-w-[160px] truncate">{c.name}</span>
+                  </button>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Categories & Approved Top 5 Nominee Cards Grouped by Tier */}
@@ -696,13 +1032,17 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                   {tierCats.map((cat) => {
                     const catNominees = nomineesByCategory[cat.id] ?? [];
                     const selectedId = picks[cat.id];
+                    const isHighlighted = highlightedCatId === cat.id;
 
                     return (
                       <div
                         key={cat.id}
+                        id={`category-${cat.id}`}
                         className={cn(
-                          "panel-card rounded-3xl p-4 sm:p-6 space-y-4",
-                          selectedId && "border-gold-400/35"
+                          "panel-card scroll-mt-24 rounded-3xl p-4 sm:p-6 space-y-4 transition-all duration-300",
+                          selectedId && "border-gold-400/35",
+                          isHighlighted &&
+                            "ring-2 ring-amber-400 border-amber-400 shadow-[0_0_32px_rgba(245,158,11,0.28)]"
                         )}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-3.5">
@@ -719,6 +1059,9 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                                   Pick 1 of {catNominees.length}
                                 </span>
                               )}
+                              <span className="rounded-full border border-white/[0.06] bg-white/[0.03] px-2 py-0.5 text-[10px] font-medium text-zinc-400">
+                                Mandatory
+                              </span>
                             </div>
                             <h2 className="font-display text-lg sm:text-xl font-bold text-white mt-1.5">
                               {cat.name}
@@ -728,17 +1071,22 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                             </p>
                           </div>
 
-                          {selectedId && (
+                          {selectedId ? (
                             <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/40 bg-gold-500/15 px-3 py-1 text-xs font-semibold text-gold-300">
                               <Sparkles className="h-3.5 w-3.5" />
                               Selected (1/1)
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-200">
+                              Unvoted
                             </span>
                           )}
                         </div>
 
                         {catNominees.length === 0 ? (
                           <div className="rounded-2xl border border-dashed border-white/[0.12] py-8 text-center text-xs text-zinc-500">
-                            No admin-approved finalists published for this category yet.
+                            No admin-approved finalists published for this
+                            category yet.
                           </div>
                         ) : (
                           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
@@ -749,7 +1097,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                                 nominee={nom}
                                 index={idx}
                                 selected={selectedId === nom.id}
-                                disabled={alreadyVotedToday}
+                                disabled={false}
                                 showPercentage={showPercentages}
                                 onSelect={togglePick}
                               />
@@ -766,95 +1114,104 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
         </div>
       )}
 
-      {/* Sticky Floating Frosted Bottom Ballot Dock (clears mobile bottom tab bar cleanly) */}
-      <AnimatePresence>
-        {!alreadyVotedToday && (
-          <motion.div
-            key="floating-ballot-dock"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 10 }}
-            transition={{ duration: DURATIONS.view, ease: MAC_EASE }}
-            className="fixed bottom-20 lg:bottom-5 left-1/2 z-40 w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2"
-          >
-            <div className="rounded-2xl lg:rounded-full border border-gold-400/35 bg-[#12121A]/88 backdrop-blur-2xl backdrop-saturate-150 px-4 sm:px-5 py-3 flex items-center justify-between gap-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_20px_50px_rgba(0,0,0,0.75)]">
-            {!hasClaimedTicket ? (
-              <>
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl lg:rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 shrink-0">
-                    <Ticket className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-bold text-white">
-                      Daily Vote Ticket Required
-                    </div>
-                    <div className="text-[11px] text-zinc-400 truncate">
-                      Claim today&apos;s MYT ticket to unlock your 1-of-5 ballot
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  disabled={claimingTicket}
-                  onClick={handleClaimTicket}
-                  className="btn-gold inline-flex items-center gap-2 rounded-full px-5 sm:px-6 py-2.5 sm:py-3 text-xs sm:text-sm shrink-0"
-                >
-                  {claimingTicket ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Ticket className="h-4 w-4" />
-                  )}
-                  Claim Daily Vote Ticket
-                </button>
-              </>
-            ) : (
-              <>
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl lg:rounded-full bg-gold-500/15 border border-gold-400/40 font-mono text-sm font-extrabold tabular-nums text-gold-300 shrink-0">
-                    {selectedCount}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-bold text-white tabular-nums">
-                      {selectedCount}/{categories.length} Selected · 1 per category
-                    </div>
-                    <div className="text-[11px] font-mono text-zinc-400 truncate">
-                      Ticket {todayTicket?.ticket_code} · Resets 00:00 MYT
-                    </div>
-                  </div>
-                </div>
+      {/* Sticky Floating Frosted Bottom Ballot Dock */}
+      <motion.div
+        key="floating-ballot-dock"
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: DURATIONS.view, ease: MAC_EASE }}
+        className="fixed bottom-20 lg:bottom-5 left-1/2 z-40 w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2"
+      >
+        <div className="rounded-2xl lg:rounded-full border border-gold-400/35 bg-[#12121A]/90 backdrop-blur-2xl backdrop-saturate-150 px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_20px_50px_rgba(0,0,0,0.75)]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={cn(
+                "flex h-10 w-10 items-center justify-center rounded-xl lg:rounded-full border font-mono text-xs sm:text-sm font-extrabold tabular-nums shrink-0",
+                allCategoriesSelected
+                  ? "bg-emerald-500/15 border-emerald-400/45 text-emerald-300"
+                  : "bg-gold-500/15 border-gold-400/40 text-gold-300"
+              )}
+            >
+              {selectedCount}/{categories.length || 24}
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-bold text-white tabular-nums">
+                {allCategoriesSelected
+                  ? "All 24 Categories Selected · Ready to Submit!"
+                  : `${missingCategories.length} Mandatory Categor${missingCategories.length === 1 ? "y" : "ies"} Remaining`}
+              </div>
+              <div className="text-[11px] font-mono text-zinc-400 truncate">
+                {hasTicketToSubmit
+                  ? `${availableTickets} Ticket${availableTickets === 1 ? "" : "s"} in wallet · 1 Ticket per full ballot`
+                  : claimedToday
+                    ? "0 Tickets left · Next check-in at 00:00 MYT"
+                    : "Claim today's Daily Check-in Ticket to submit"}
+              </div>
+            </div>
+          </div>
 
-                <button
-                  type="button"
-                  disabled={!canVoteNow || submitting || selectedCount === 0}
-                  onClick={handleCastBallot}
-                  className="btn-gold inline-flex items-center gap-2 rounded-full px-5 sm:px-6 py-2.5 sm:py-3 text-xs sm:text-sm shrink-0"
-                >
-                  {submitting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Stamp className="h-4 w-4" />
-                  )}
-                  Cast Official Ballot
-                </button>
-              </>
+          <div className="flex items-center gap-2 shrink-0 ml-auto">
+            {missingCategories.length > 0 && (
+              <button
+                type="button"
+                onClick={() => jumpToCategory(missingCategories[0].id)}
+                className="btn-glass inline-flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-xs font-semibold text-amber-200"
+              >
+                <ArrowDown className="h-3.5 w-3.5 text-amber-300" />
+                <span className="hidden sm:inline">Next Unvoted</span>
+                <span className="font-mono text-gold-300">
+                  #{String(missingCategories[0].sort_order).padStart(2, "0")}
+                </span>
+              </button>
+            )}
+
+            {!hasTicketToSubmit && !claimedToday ? (
+              <button
+                type="button"
+                onClick={openCheckinModal}
+                className="btn-gold inline-flex items-center gap-2 rounded-full px-5 sm:px-6 py-2.5 sm:py-3 text-xs sm:text-sm shrink-0"
+              >
+                <Ticket className="h-4 w-4" />
+                Claim Ticket
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={
+                  !allCategoriesSelected || !hasTicketToSubmit || submitting
+                }
+                onClick={handleCastBallot}
+                title={
+                  !allCategoriesSelected
+                    ? `Select all ${categories.length || 24} categories first`
+                    : !hasTicketToSubmit
+                      ? "You need at least 1 Vote Ticket"
+                      : "Submit complete 24-category ballot (uses 1 ticket)"
+                }
+                className="btn-gold inline-flex items-center gap-2 rounded-full px-5 sm:px-6 py-2.5 sm:py-3 text-xs sm:text-sm shrink-0"
+              >
+                {submitting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Stamp className="h-4 w-4" />
+                )}
+                Cast Full Ballot (1 Ticket)
+              </button>
             )}
           </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        </div>
+      </motion.div>
 
-      {todayBallot && (
-        <VoteReceiptModal
-          open={receiptOpen}
-          onClose={() => setReceiptOpen(false)}
-          ballot={todayBallot}
-          ticketCode={todayTicket?.ticket_code}
-          totalCategories={categories.length || 24}
-          session={session}
-          daesangCategories={daesangCategories}
-          pickedNomineeByCategory={pickedNomineeByCategory}
-        />
-      )}
+      <VotingCertificateModal
+        open={certificateOpen}
+        onClose={() => setCertificateOpen(false)}
+        ballots={recentBallots}
+        activeBallotId={activeCertificateBallotId}
+        onSelectBallot={setActiveCertificateBallotId}
+        categories={categories}
+        nominees={nominees}
+        session={session}
+      />
     </PageReveal>
   );
 }

@@ -12,9 +12,11 @@ import {
   Search,
   Sparkles,
   Users,
+  Vote,
   X,
 } from "lucide-react";
 import { MemberAvatar } from "@/components/MemberAvatar";
+import { VoteBallotAuditSection } from "@/components/admin/VoteBallotAuditSection";
 import { PageReveal } from "@/components/motion/PageReveal";
 import { SegmentedControl } from "@/components/motion/SegmentedControl";
 import { formatMytDateTime } from "@/lib/time";
@@ -32,6 +34,7 @@ interface NominationAuditClientProps {
 }
 
 type TypeFilter = "ALL" | CategoryType;
+type AuditSectionTab = "NOMINATIONS" | "VOTES";
 
 const SELECTION_BADGE_META: Record<
   NominationAuditEntry["selection_kind"],
@@ -59,6 +62,7 @@ export function NominationAuditClient({
   viewerDiscordId,
   viewerDisplayName,
 }: NominationAuditClientProps) {
+  const [auditTab, setAuditTab] = useState<AuditSectionTab>("VOTES");
   const [data, setData] = useState<NominationAuditResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -200,11 +204,11 @@ export function NominationAuditClient({
             Private Test-Only · Owner Audit
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-white">
-            Nomination Audit Log
+            Private Owner Audit Log
           </h1>
           <p className="text-xs sm:text-sm text-zinc-400">
-            Malaysian WAV Community · Full nominator-to-nominee attribution for
-            owner testing and verification only.
+            Malaysian WAV Community · Full nominator-to-nominee and
+            voter-to-ballot attribution for owner verification only.
           </p>
         </div>
 
@@ -219,22 +223,50 @@ export function NominationAuditClient({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => loadAudit({ silent: !loading })}
-            disabled={loading || refreshing}
-            className="btn-glass inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold focus-ring"
-          >
-            <RefreshCw
-              className={cn(
-                "h-3.5 w-3.5",
-                (refreshing || loading) && "animate-spin text-gold-300"
-              )}
-            />
-            Refresh
-          </button>
+          {auditTab === "NOMINATIONS" && (
+            <button
+              type="button"
+              onClick={() => loadAudit({ silent: !loading })}
+              disabled={loading || refreshing}
+              className="btn-glass inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold focus-ring"
+            >
+              <RefreshCw
+                className={cn(
+                  "h-3.5 w-3.5",
+                  (refreshing || loading) && "animate-spin text-gold-300"
+                )}
+              />
+              Refresh
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Top-Level Audit Section Tabs */}
+      <div className="segmented-track rounded-2xl p-1.5">
+        <SegmentedControl
+          layoutId="owner-audit-section-tabs"
+          value={auditTab}
+          onChange={(val) => setAuditTab(val)}
+          options={[
+            {
+              value: "VOTES",
+              label: "Vote Ballots Audit (Who Voted For Whom)",
+              icon: Vote,
+            },
+            {
+              value: "NOMINATIONS",
+              label: "Nominations Audit",
+              icon: ListChecks,
+            },
+          ]}
+        />
+      </div>
+
+      {auditTab === "VOTES" ? (
+        <VoteBallotAuditSection />
+      ) : (
+        <>
 
       {/* KPI Strip */}
       <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
@@ -738,6 +770,8 @@ export function NominationAuditClient({
               );
             })}
           </div>
+        </>
+      )}
         </>
       )}
     </PageReveal>
