@@ -223,9 +223,16 @@ export function AdminDashboardClient({
       setLoadingMod(true);
     }
     try {
-      const res = await fetch("/api/admin/moderation");
-      if (!res.ok) return;
-      const data = await res.json();
+      const res = await fetch("/api/admin/moderation", { cache: "no-store" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        notify(
+          "err",
+          (data && typeof data.error === "string" && data.error) ||
+            `Failed to refresh admin data (${res.status}).`
+        );
+        return;
+      }
       setStats({
         total_members: data.stats?.total_members ?? 0,
         total_nominations: data.stats?.total_nominations ?? 0,
@@ -629,9 +636,19 @@ export function AdminDashboardClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ category_id: categoryId, top_n: 5 }),
       });
-      const json = await res.json();
-      if (!res.ok) {
-        notify("err", json.error || "Promotion failed.");
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        notify(
+          "err",
+          (json && typeof json.error === "string" && json.error) ||
+            `Promotion failed (HTTP ${res.status}).`
+        );
+      } else if (Number(json.promoted_count ?? 0) === 0) {
+        notify(
+          "err",
+          `No eligible Phase 1 nominations found to promote in this category (skipped ${json.skipped_ineligible ?? 0} ineligible).`
+        );
+        await loadModeration({ silent: true });
       } else {
         notify(
           "ok",
@@ -639,6 +656,13 @@ export function AdminDashboardClient({
         );
         await loadModeration({ silent: true });
       }
+    } catch (err) {
+      notify(
+        "err",
+        err instanceof Error
+          ? err.message
+          : "Network error while promoting category finalists."
+      );
     } finally {
       setPromotingKey(null);
     }
@@ -652,9 +676,19 @@ export function AdminDashboardClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ auto_promote_all_members: true, top_n: 5 }),
       });
-      const json = await res.json();
-      if (!res.ok) {
-        notify("err", json.error || "Auto-promotion failed.");
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        notify(
+          "err",
+          (json && typeof json.error === "string" && json.error) ||
+            `Auto-promotion failed (HTTP ${res.status}).`
+        );
+      } else if (Number(json.promoted_count ?? 0) === 0) {
+        notify(
+          "err",
+          `No eligible Member & Duo nominations found to promote (skipped ${json.skipped_ineligible ?? 0} ineligible).`
+        );
+        await loadModeration({ silent: true });
       } else {
         notify(
           "ok",
@@ -662,6 +696,13 @@ export function AdminDashboardClient({
         );
         await loadModeration({ silent: true });
       }
+    } catch (err) {
+      notify(
+        "err",
+        err instanceof Error
+          ? err.message
+          : "Network error while auto-promoting finalists."
+      );
     } finally {
       setPromotingKey(null);
     }
@@ -765,9 +806,13 @@ export function AdminDashboardClient({
           is_approved: isApproved,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) {
-        notify("err", json.error || "Category approval failed.");
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json) {
+        notify(
+          "err",
+          (json && typeof json.error === "string" && json.error) ||
+            `Category approval failed (HTTP ${res.status}).`
+        );
       } else {
         notify(
           "ok",
@@ -777,6 +822,13 @@ export function AdminDashboardClient({
         );
         await loadModeration({ silent: true });
       }
+    } catch (err) {
+      notify(
+        "err",
+        err instanceof Error
+          ? err.message
+          : "Network error while updating category approval."
+      );
     } finally {
       setApprovingCatId(null);
     }
@@ -790,9 +842,13 @@ export function AdminDashboardClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "approve_top_5_all" }),
       });
-      const json = await res.json();
-      if (!res.ok) {
-        notify("err", json.error || "Failed to approve Top 5 across categories.");
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json) {
+        notify(
+          "err",
+          (json && typeof json.error === "string" && json.error) ||
+            `Failed to approve Top 5 across categories (HTTP ${res.status}).`
+        );
       } else {
         notify(
           "ok",
@@ -800,6 +856,13 @@ export function AdminDashboardClient({
         );
         await loadModeration({ silent: true });
       }
+    } catch (err) {
+      notify(
+        "err",
+        err instanceof Error
+          ? err.message
+          : "Network error while approving Top 5 finalists."
+      );
     } finally {
       setApprovingAllTop5(false);
     }
@@ -817,19 +880,39 @@ export function AdminDashboardClient({
           lock_top5: true,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) {
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
         notify(
           "err",
-          json.error || "Failed to generate and lock Top 5 eligible finalists."
+          (json && typeof json.error === "string" && json.error) ||
+            `Failed to generate and lock Top 5 eligible finalists (HTTP ${res.status}).`
         );
       } else {
-        notify(
-          "ok",
-          `Synced & locked ${json.approved_count} eligible Top 5 finalists across ${json.categories_processed} categories (${json.categories_with_five}/24 full Top 5, skipped ${json.skipped_ineligible ?? 0} ineligible).`
+        const approved = Number(json.approved_count ?? json.approvedCount ?? 0);
+        const promoted = Number(json.promoted_count ?? json.promotedCount ?? 0);
+        const updatedCats = Number(
+          json.categories_updated ?? json.categoriesUpdated ?? 0
         );
+        if (approved === 0 && promoted === 0) {
+          notify(
+            "err",
+            `No eligible Phase 1 nominations or existing eligible finalists found to lock across ${json.categories_processed ?? 24} categories (skipped ${json.skipped_ineligible ?? 0} ineligible).`
+          );
+        } else {
+          notify(
+            "ok",
+            `Synced & locked ${approved} eligible Top 5 finalists across ${updatedCats} updated categories (${json.categories_with_five ?? 0}/${json.categories_processed ?? 24} full Top 5, skipped ${json.skipped_ineligible ?? 0} ineligible).`
+          );
+        }
         await loadModeration({ silent: true });
       }
+    } catch (err) {
+      notify(
+        "err",
+        err instanceof Error
+          ? err.message
+          : "Network error while generating and locking Top 5 finalists."
+      );
     } finally {
       setSyncingTop5All(false);
     }
@@ -847,19 +930,36 @@ export function AdminDashboardClient({
           lock_top5: true,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) {
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
         notify(
           "err",
-          json.error || "Failed to sync and lock Top 5 eligible finalists."
+          (json && typeof json.error === "string" && json.error) ||
+            `Failed to sync and lock Top 5 eligible finalists (HTTP ${res.status}).`
         );
       } else {
-        notify(
-          "ok",
-          `Synced & locked ${json.approved_count} eligible Top 5 finalists for category (skipped ${json.skipped_ineligible ?? 0} ineligible).`
-        );
+        const approved = Number(json.approved_count ?? json.approvedCount ?? 0);
+        const promoted = Number(json.promoted_count ?? json.promotedCount ?? 0);
+        if (approved === 0 && promoted === 0) {
+          notify(
+            "err",
+            `No eligible finalists available to lock in this category (skipped ${json.skipped_ineligible ?? 0} ineligible).`
+          );
+        } else {
+          notify(
+            "ok",
+            `Synced & locked ${approved} eligible Top 5 finalists for category (skipped ${json.skipped_ineligible ?? 0} ineligible).`
+          );
+        }
         await loadModeration({ silent: true });
       }
+    } catch (err) {
+      notify(
+        "err",
+        err instanceof Error
+          ? err.message
+          : "Network error while syncing and locking category Top 5."
+      );
     } finally {
       setSyncingTop5CatId(null);
     }
@@ -1278,28 +1378,64 @@ export function AdminDashboardClient({
 
       <AnimatePresence>
         {bannerMsg && (
-          <motion.div
-            key="admin-banner-msg"
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: DURATIONS.micro, ease: MAC_EASE }}
-            className={cn(
-              "rounded-2xl border px-4 py-3 text-xs sm:text-sm flex items-center justify-between gap-3",
-              bannerMsg.type === "ok"
-                ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-200"
-                : "border-rose-400/40 bg-rose-500/10 text-rose-200"
-            )}
-          >
-            <span>{bannerMsg.text}</span>
-            <button
-              type="button"
-              onClick={() => setBannerMsg(null)}
-              className="text-xs underline opacity-80 hover:opacity-100 pressable"
+          <>
+            <motion.div
+              key="admin-banner-msg"
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: DURATIONS.micro, ease: MAC_EASE }}
+              className={cn(
+                "rounded-2xl border px-4 py-3 text-xs sm:text-sm flex items-center justify-between gap-3",
+                bannerMsg.type === "ok"
+                  ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-200"
+                  : "border-rose-400/40 bg-rose-500/10 text-rose-200"
+              )}
             >
-              Dismiss
-            </button>
-          </motion.div>
+              <span>{bannerMsg.text}</span>
+              <button
+                type="button"
+                onClick={() => setBannerMsg(null)}
+                className="text-xs underline opacity-80 hover:opacity-100 pressable shrink-0"
+              >
+                Dismiss
+              </button>
+            </motion.div>
+
+            {/* Fixed viewport toast so feedback is always visible while scrolled down in Tab 3 */}
+            <motion.div
+              key="admin-floating-toast"
+              role="status"
+              aria-live="polite"
+              initial={{ opacity: 0, y: 12, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.98 }}
+              transition={{ duration: DURATIONS.micro, ease: MAC_EASE }}
+              className={cn(
+                "fixed bottom-20 lg:bottom-6 right-4 z-50 max-w-md rounded-2xl border px-4 py-3 text-xs sm:text-sm shadow-[0_18px_50px_rgba(0,0,0,0.75)] backdrop-blur-xl flex items-start justify-between gap-3",
+                bannerMsg.type === "ok"
+                  ? "border-emerald-400/50 bg-[#0C1915]/95 text-emerald-100"
+                  : "border-rose-400/50 bg-[#1B0D12]/95 text-rose-100"
+              )}
+            >
+              <div className="flex items-start gap-2 min-w-0">
+                {bannerMsg.type === "ok" ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-300" />
+                ) : (
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-rose-300" />
+                )}
+                <span className="leading-snug break-words">{bannerMsg.text}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBannerMsg(null)}
+                aria-label="Dismiss notification"
+                className="rounded-full p-1 text-zinc-400 hover:bg-white/[0.08] hover:text-white shrink-0"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </motion.div>
+          </>
         )}
       </AnimatePresence>
 
