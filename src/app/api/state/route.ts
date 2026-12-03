@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { createServerSupabaseClient, hasSupabaseEnv } from "@/lib/supabase/server";
 import { getSessionContext } from "@/lib/auth";
 import {
-  applyDevVotingSettingsOverride,
+  applyVotingPhaseOverride,
   getEffectiveMytDateString,
+  getOwnerVotingPreviewState,
 } from "@/lib/dev-voting-override";
 import {
   getEffectivePhase,
@@ -20,28 +21,33 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const now = new Date();
   const session = await getSessionContext();
+  const ownerPreview = await getOwnerVotingPreviewState(session.discordId);
 
   if (!hasSupabaseEnv()) {
+    const rawFallback: SiteSettings = {
+      id: 1,
+      current_phase: "PHASE_1_NOMINATION",
+      phase_end_at: null,
+      auto_transition: false,
+      voting_deployed: false,
+      voting_deployed_at: null,
+      voting_deployed_by: null,
+      show_live_percentages: true,
+      ceremony_title: "MYWAV Awards 2026",
+      announcement_banner:
+        "Configure Supabase env variables to connect live data.",
+      updated_at: now.toISOString(),
+    };
     const fallbackSettings =
-      applyDevVotingSettingsOverride({
-        id: 1,
-        current_phase: "PHASE_1_NOMINATION",
-        phase_end_at: null,
-        auto_transition: false,
-        voting_deployed: false,
-        voting_deployed_at: null,
-        voting_deployed_by: null,
-        show_live_percentages: true,
-        ceremony_title: "MYWAV Awards 2026",
-        announcement_banner:
-          "Configure Supabase env variables to connect live data.",
-        updated_at: now.toISOString(),
-      })!;
+      applyVotingPhaseOverride(rawFallback, {
+        ownerPreview: ownerPreview.active,
+      }) ?? rawFallback;
     return NextResponse.json({
       settings: fallbackSettings,
       effective_phase: getEffectivePhase(fallbackSettings, now),
       voting_deployed: isVotingDeployed(fallbackSettings),
       is_voting_live: isVotingLive(fallbackSettings, now),
+      owner_preview_active: ownerPreview.active && !isVotingLive(rawFallback, now),
       server_now: now.toISOString(),
       today_myt: getEffectiveMytDateString(now),
       next_myt_midnight: getNextMytMidnightIso(now),
@@ -70,13 +76,17 @@ export async function GET() {
     updated_at: now.toISOString(),
   };
 
-  const settings = applyDevVotingSettingsOverride(rawSettings) ?? rawSettings;
+  const settings =
+    applyVotingPhaseOverride(rawSettings, {
+      ownerPreview: ownerPreview.active,
+    }) ?? rawSettings;
 
   return NextResponse.json({
     settings,
     effective_phase: getEffectivePhase(settings, now),
     voting_deployed: isVotingDeployed(settings),
     is_voting_live: isVotingLive(settings, now),
+    owner_preview_active: ownerPreview.active && !isVotingLive(rawSettings, now),
     server_now: now.toISOString(),
     today_myt: getEffectiveMytDateString(now),
     next_myt_midnight: getNextMytMidnightIso(now),

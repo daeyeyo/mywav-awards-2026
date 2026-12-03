@@ -8,6 +8,7 @@ import {
   Award,
   Bell,
   Compass,
+  Eye,
   LogIn,
   LogOut,
   Megaphone,
@@ -32,13 +33,24 @@ interface HeaderProps {
   settings: SiteSettings;
   effectivePhase: EventPhase;
   session: SessionContextData;
+  ownerPreviewActive?: boolean;
+  ownerPreviewViaEnv?: boolean;
+  realPhaseLabel?: string;
 }
 
-export function Header({ settings, effectivePhase, session }: HeaderProps) {
+export function Header({
+  settings,
+  effectivePhase,
+  session,
+  ownerPreviewActive = false,
+  ownerPreviewViaEnv = false,
+  realPhaseLabel = "Nomination Review",
+}: HeaderProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [exitingPreview, setExitingPreview] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const {
     loading: checkinLoading,
@@ -46,6 +58,7 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
     wallet: checkinWallet,
     claimedToday,
     openModal: openCheckinModal,
+    refreshWallet,
   } = useTicketCheckin();
 
   // Clear optimistic pending route as soon as navigation completes
@@ -135,6 +148,23 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
     }
   };
 
+  const handleExitOwnerPreview = async () => {
+    setExitingPreview(true);
+    try {
+      const res = await fetch("/api/admin/audit/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: false }),
+      });
+      if (res.ok) {
+        await refreshWallet();
+        router.refresh();
+      }
+    } finally {
+      setExitingPreview(false);
+    }
+  };
+
   const isAuthenticated = Boolean(session?.isAuthenticated);
   const isAdmin = Boolean(session?.isAdmin);
   const isVerifiedMember = Boolean(session?.isVerifiedMember);
@@ -212,6 +242,28 @@ export function Header({ settings, effectivePhase, session }: HeaderProps) {
               <span className="truncate font-medium">
                 {settings.announcement_banner}
               </span>
+            </div>
+          </div>
+        )}
+
+        {/* Subtle Owner-Only Production Preview Pill */}
+        {ownerPreviewActive && (
+          <div className="border-b border-indigo-400/25 bg-indigo-500/[0.10]">
+            <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-center gap-2.5 px-4 py-1 text-[11px] text-indigo-100">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-200">
+                <Eye className="h-3 w-3 text-gold-300" />
+                Owner Voting Preview Active — Public sees Closed ({realPhaseLabel})
+              </span>
+              {!ownerPreviewViaEnv && (
+                <button
+                  type="button"
+                  disabled={exitingPreview}
+                  onClick={handleExitOwnerPreview}
+                  className="rounded-full border border-indigo-300/35 bg-indigo-500/20 px-2.5 py-0.5 text-[10px] font-semibold text-white hover:bg-indigo-500/35 disabled:opacity-50 pressable"
+                >
+                  {exitingPreview ? "Exiting..." : "Exit Preview"}
+                </button>
+              )}
             </div>
           </div>
         )}

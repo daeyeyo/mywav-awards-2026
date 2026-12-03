@@ -135,7 +135,8 @@ export async function getCachedApprovedTop5Nominees(
       .eq("is_approved", true)
       .eq("eligibility_status", "ELIGIBLE")
       .order("sort_order", { ascending: true })
-      .order("nomination_count", { ascending: false });
+      .order("nomination_count", { ascending: false })
+      .order("id", { ascending: true });
 
     if (error) throw error;
 

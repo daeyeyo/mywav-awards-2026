@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
 import {
+  applyVotingPhaseOverride,
   devClaimDailyCheckinTicket,
   devGetTicketState,
   devResetSandbox,
   getEffectiveMytDateString,
+  getOwnerVotingPreviewState,
+  getPreviousCalendarDate,
   isDevForceVotingPhase,
 } from "@/lib/dev-voting-override";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -15,7 +18,6 @@ import {
 } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
-  getMytDateString,
   getNextMytMidnightIso,
   isVotingDeployed,
   isVotingLive,
@@ -44,10 +46,6 @@ function isMissingMigrationObject(
     msg.includes("daily_checkin_claims") ||
     msg.includes("claim_daily_checkin_ticket")
   );
-}
-
-function getYesterdayMyt(now: Date): string {
-  return getMytDateString(new Date(now.getTime() - 24 * 60 * 60 * 1000));
 }
 
 function buildEmptyWallet(discordId: string): VoteTicketWallet {
@@ -84,7 +82,7 @@ export async function GET() {
   const now = new Date();
   const devOverride = isDevForceVotingPhase();
   const todayMyt = getEffectiveMytDateString(now);
-  const yesterdayMyt = getYesterdayMyt(now);
+  const yesterdayMyt = getPreviousCalendarDate(todayMyt);
   const nextResetAt = getNextMytMidnightIso(now);
 
   if (devOverride) {
@@ -109,7 +107,14 @@ export async function GET() {
     ? createAdminSupabaseClient()
     : await createServerSupabaseClient();
 
-  const settings = await getCachedSiteSettings(db);
+  const [rawSettings, ownerPreview] = await Promise.all([
+    getCachedSiteSettings(db),
+    getOwnerVotingPreviewState(session.discordId),
+  ]);
+  const realVotingLive = isVotingLive(rawSettings, now);
+  const settings = applyVotingPhaseOverride(rawSettings, {
+    ownerPreview: ownerPreview.active,
+  });
   const votingDeployed = isVotingDeployed(settings);
   const votingLive = isVotingLive(settings, now);
 
@@ -178,6 +183,7 @@ export async function GET() {
   return NextResponse.json({
     is_voting_live: votingLive,
     voting_deployed: votingDeployed,
+    owner_preview_active: ownerPreview.active && !realVotingLive,
     today_myt: todayMyt,
     next_reset_at: nextResetAt,
     claimed_today: Boolean(todayClaim),
@@ -246,8 +252,13 @@ export async function POST() {
     ? createAdminSupabaseClient()
     : await createServerSupabaseClient();
 
-  const settings = await getCachedSiteSettings(db);
-  if (!isVotingLive(settings, now)) {
+  const [rawSettings, ownerPreview] = await Promise.all([
+    getCachedSiteSettings(db),
+    getOwnerVotingPreviewState(session.discordId),
+  ]);
+  const realVotingLive = isVotingLive(rawSettings, now);
+
+  if (!realVotingLive && !ownerPreview.active) {
     return NextResponse.json(
       {
         error:
@@ -258,6 +269,151 @@ export async function POST() {
   }
 
   const ticketCode = generateTicketCode(session.discordId, todayMyt);
+
+  if (!realVotingLive && ownerPreview.active) {
+    if (!hasSupabaseAdminEnv()) {
+      return NextResponse.json(
+        { error: "SUPABASE_SERVICE_ROLE_KEY is required for Owner Voting Preview." },
+        { status: 500 }
+      );
+    }
+
+    const admin = createAdminSupabaseClient();
+    const { error: ensureErr } = await admin
+      .from("vote_ticket_wallets")
+      .upsert(
+        { voter_discord_id: session.discordId },
+        { onConflict: "voter_discord_id", ignoreDuplicates: true }
+      );
+
+    if (ensureErr) {
+      if (isMissingMigrationObject(ensureErr)) {
+        return NextResponse.json({ error: MIGRATION_MSG }, { status: 400 });
+      }
+      return NextResponse.json({ error: ensureErr.message }, { status: 500 });
+    }
+
+    const [walletRes, existingClaimRes] = await Promise.all([
+      admin
+        .from("vote_ticket_wallets")
+        .select("*")
+        .eq("voter_discord_id", session.discordId)
+        .single(),
+      admin
+        .from("daily_checkin_claims")
+        .select("*")
+        .eq("voter_discord_id", session.discordId)
+        .eq("claim_date_myt", todayMyt)
+        .maybeSingle(),
+    ]);
+
+    if (walletRes.error) {
+      if (isMissingMigrationObject(walletRes.error)) {
+        return NextResponse.json({ error: MIGRATION_MSG }, { status: 400 });
+      }
+      return NextResponse.json({ error: walletRes.error.message }, { status: 500 });
+    }
+    if (existingClaimRes.error) {
+      if (isMissingMigrationObject(existingClaimRes.error)) {
+        return NextResponse.json({ error: MIGRATION_MSG }, { status: 400 });
+      }
+      return NextResponse.json(
+        { error: existingClaimRes.error.message },
+        { status: 500 }
+      );
+    }
+
+    const wallet = walletRes.data as VoteTicketWallet;
+    if (existingClaimRes.data) {
+      return NextResponse.json({
+        already_claimed: true,
+        awarded_tickets: 0,
+        claim: existingClaimRes.data as DailyCheckinClaim,
+        wallet,
+        today_myt: todayMyt,
+        next_reset_at: nextResetAt,
+        owner_preview_active: true,
+      });
+    }
+
+    const yesterdayMyt = getPreviousCalendarDate(todayMyt);
+    const newStreak =
+      wallet.last_claim_date_myt === yesterdayMyt
+        ? wallet.current_streak + 1
+        : 1;
+    const cycleDay = ((newStreak - 1) % 7) + 1;
+    const bonus =
+      cycleDay === 3 ? 1 : cycleDay === 5 ? 1 : cycleDay === 7 ? 2 : 0;
+    const totalAwarded = 1 + bonus;
+
+    const { data: insertedClaim, error: insertErr } = await admin
+      .from("daily_checkin_claims")
+      .insert({
+        voter_discord_id: session.discordId,
+        claim_date_myt: todayMyt,
+        streak_day: newStreak,
+        cycle_day: cycleDay,
+        base_tickets: 1,
+        bonus_tickets: bonus,
+        total_tickets_awarded: totalAwarded,
+        ticket_code: ticketCode,
+      })
+      .select("*")
+      .single();
+
+    if (insertErr) {
+      if (insertErr.code === "23505") {
+        const { data: dupClaim } = await admin
+          .from("daily_checkin_claims")
+          .select("*")
+          .eq("voter_discord_id", session.discordId)
+          .eq("claim_date_myt", todayMyt)
+          .maybeSingle();
+        return NextResponse.json({
+          already_claimed: true,
+          awarded_tickets: 0,
+          claim: (dupClaim as DailyCheckinClaim | null) ?? null,
+          wallet,
+          today_myt: todayMyt,
+          next_reset_at: nextResetAt,
+          owner_preview_active: true,
+        });
+      }
+      if (isMissingMigrationObject(insertErr)) {
+        return NextResponse.json({ error: MIGRATION_MSG }, { status: 400 });
+      }
+      return NextResponse.json({ error: insertErr.message }, { status: 500 });
+    }
+
+    const { data: updatedWallet, error: updErr } = await admin
+      .from("vote_ticket_wallets")
+      .update({
+        available_tickets: wallet.available_tickets + totalAwarded,
+        total_earned: wallet.total_earned + totalAwarded,
+        current_streak: newStreak,
+        longest_streak: Math.max(wallet.longest_streak, newStreak),
+        last_claim_date_myt: todayMyt,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("voter_discord_id", session.discordId)
+      .select("*")
+      .single();
+
+    if (updErr) {
+      return NextResponse.json({ error: updErr.message }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      already_claimed: false,
+      awarded_tickets: totalAwarded,
+      claim: insertedClaim as DailyCheckinClaim,
+      wallet: updatedWallet as VoteTicketWallet,
+      today_myt: todayMyt,
+      next_reset_at: nextResetAt,
+      owner_preview_active: true,
+    });
+  }
+
   const { data: rpcData, error: rpcErr } = await db.rpc(
     "claim_daily_checkin_ticket",
     {

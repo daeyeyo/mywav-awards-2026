@@ -11,7 +11,11 @@ import {
   createServerSupabaseClient,
   hasSupabaseEnv,
 } from "@/lib/supabase/server";
-import { applyDevVotingSettingsOverride } from "@/lib/dev-voting-override";
+import { PHASE_META } from "@/lib/constants";
+import {
+  applyVotingPhaseOverride,
+  getOwnerVotingPreviewState,
+} from "@/lib/dev-voting-override";
 import { getEffectivePhase, isVotingLive } from "@/lib/time";
 import type { SiteSettings } from "@/types/database";
 
@@ -92,10 +96,21 @@ export default async function RootLayout({
     }
   }
 
-  settings = applyDevVotingSettingsOverride(settings) ?? settings;
+  const ownerPreview = await getOwnerVotingPreviewState(session.discordId);
+  const rawSettings = settings;
+  const realPhase = getEffectivePhase(rawSettings);
+  const realVotingLive = isVotingLive(rawSettings);
+
+  settings =
+    applyVotingPhaseOverride(rawSettings, {
+      ownerPreview: ownerPreview.active,
+    }) ?? rawSettings;
 
   const effectivePhase = getEffectivePhase(settings);
   const votingLive = isVotingLive(settings);
+  const ownerPreviewBanner = ownerPreview.active && !realVotingLive;
+  const realPhaseLabel =
+    PHASE_META[realPhase]?.shortLabel ?? "Nomination Review";
 
   return (
     <html
@@ -111,6 +126,9 @@ export default async function RootLayout({
                 settings={settings}
                 effectivePhase={effectivePhase}
                 session={session}
+                ownerPreviewActive={ownerPreviewBanner}
+                ownerPreviewViaEnv={ownerPreview.viaEnv}
+                realPhaseLabel={realPhaseLabel}
               />
               <main className="flex-1">{children}</main>
               <Footer />

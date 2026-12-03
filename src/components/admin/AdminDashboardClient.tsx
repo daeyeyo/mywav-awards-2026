@@ -195,6 +195,8 @@ export function AdminDashboardClient({
   const [savingNomineeId, setSavingNomineeId] = useState<string | null>(null);
   const [approvingCatId, setApprovingCatId] = useState<number | null>(null);
   const [approvingAllTop5, setApprovingAllTop5] = useState(false);
+  const [syncingTop5All, setSyncingTop5All] = useState(false);
+  const [syncingTop5CatId, setSyncingTop5CatId] = useState<number | null>(null);
   const [openingVoting, setOpeningVoting] = useState(false);
   const [deployConfirm, setDeployConfirm] = useState<{
     error: string;
@@ -803,6 +805,66 @@ export function AdminDashboardClient({
     }
   };
 
+  const handleSyncAndLockTop5All = async () => {
+    setSyncingTop5All(true);
+    try {
+      const res = await fetch("/api/admin/promote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          auto_promote_all_categories: true,
+          top_n: 5,
+          lock_top5: true,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify(
+          "err",
+          json.error || "Failed to generate and lock Top 5 eligible finalists."
+        );
+      } else {
+        notify(
+          "ok",
+          `Synced & locked ${json.approved_count} eligible Top 5 finalists across ${json.categories_processed} categories (${json.categories_with_five}/24 full Top 5, skipped ${json.skipped_ineligible ?? 0} ineligible).`
+        );
+        await loadModeration({ silent: true });
+      }
+    } finally {
+      setSyncingTop5All(false);
+    }
+  };
+
+  const handleSyncAndLockCategoryTop5 = async (categoryId: number) => {
+    setSyncingTop5CatId(categoryId);
+    try {
+      const res = await fetch("/api/admin/promote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          category_id: categoryId,
+          top_n: 5,
+          lock_top5: true,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify(
+          "err",
+          json.error || "Failed to sync and lock Top 5 eligible finalists."
+        );
+      } else {
+        notify(
+          "ok",
+          `Synced & locked ${json.approved_count} eligible Top 5 finalists for category (skipped ${json.skipped_ineligible ?? 0} ineligible).`
+        );
+        await loadModeration({ silent: true });
+      }
+    } finally {
+      setSyncingTop5CatId(null);
+    }
+  };
+
   const handleDeployVoting = async (allowPartial = false) => {
     setOpeningVoting(true);
     try {
@@ -973,15 +1035,103 @@ export function AdminDashboardClient({
     return categories
       .map((cat) => {
         const catNoms = officialNomineesByCat.get(cat.id) ?? [];
-        if (catNoms.length === 0) return null;
-
-        const catApprovedCount = catNoms.filter(
-          (n) =>
-            n.is_approved === true && n.eligibility_status !== "INELIGIBLE"
-        ).length;
-        const catIneligibleCount = catNoms.filter(
+        const eligibleNoms = catNoms
+          .filter((n) => n.eligibility_status !== "INELIGIBLE")
+          .sort((a, b) => {
+            const aApp = a.is_approved === true ? 0 : 1;
+            const bApp = b.is_approved === true ? 0 : 1;
+            if (aApp !== bApp) return aApp - bApp;
+            return (
+              a.sort_order - b.sort_order ||
+              b.nomination_count - a.nomination_count ||
+              a.display_name.localeCompare(b.display_name)
+            );
+          });
+        const ineligibleNoms = catNoms.filter(
           (n) => n.eligibility_status === "INELIGIBLE"
+        );
+
+        const mList = memberTallies[cat.id] ?? [];
+        const cList = customTallies[cat.id] ?? [];
+        const isMemberOrDuo =
+          cat.category_type === "MEMBER" || cat.category_type === "DUO";
+
+        const phase1EligibleTop5 = isMemberOrDuo
+          ? mList
+              .filter((item) => item.eligibility_status !== "INELIGIBLE")
+              .sort(
+                (a, b) =>
+                  b.count - a.count ||
+                  a.display_name.localeCompare(b.display_name)
+              )
+              .slice(0, MAX_APPROVED_NOMINEES_PER_CATEGORY)
+              .map((item) => ({
+                key: item.key,
+                label: item.display_name,
+                subtitle: item.subtitle,
+                count: item.count,
+              }))
+          : cList
+              .filter((item) => item.eligibility_status !== "INELIGIBLE")
+              .sort(
+                (a, b) =>
+                  b.count - a.count ||
+                  (a.sample_labels[0] ?? a.custom_normalized).localeCompare(
+                    b.sample_labels[0] ?? b.custom_normalized
+                  )
+              )
+              .slice(0, MAX_APPROVED_NOMINEES_PER_CATEGORY)
+              .map((item) => ({
+                key: item.custom_normalized,
+                label: item.sample_labels[0] ?? item.custom_normalized,
+                subtitle: "Community Nominee",
+                count: item.count,
+              }));
+
+        const officialIneligibleKeySet = new Set<string>();
+        for (const n of ineligibleNoms) {
+          const k =
+            n.target_discord_id ??
+            n.duo_pair_key ??
+            (n.nominee_type === "CUSTOM"
+              ? normalizeCustomValue(n.display_name)
+              : null);
+          if (k) officialIneligibleKeySet.add(k);
+        }
+
+        const phase1Ineligible = isMemberOrDuo
+          ? mList
+              .filter(
+                (item) =>
+                  item.eligibility_status === "INELIGIBLE" &&
+                  !officialIneligibleKeySet.has(item.key)
+              )
+              .map((item) => ({
+                key: item.key,
+                label: item.display_name,
+                subtitle: item.subtitle,
+                count: item.count,
+                note: item.eligibility_note,
+              }))
+          : cList
+              .filter(
+                (item) =>
+                  item.eligibility_status === "INELIGIBLE" &&
+                  !officialIneligibleKeySet.has(item.custom_normalized)
+              )
+              .map((item) => ({
+                key: item.custom_normalized,
+                label: item.sample_labels[0] ?? item.custom_normalized,
+                subtitle: "Custom Submission",
+                count: item.count,
+                note: item.eligibility_note,
+              }));
+
+        const catApprovedCount = eligibleNoms.filter(
+          (n) => n.is_approved === true
         ).length;
+        const totalIneligibleCount =
+          ineligibleNoms.length + phase1Ineligible.length;
 
         if (
           polishFilter === "NEEDS_TOP_5" &&
@@ -995,21 +1145,31 @@ export function AdminDashboardClient({
         ) {
           return null;
         }
-        if (polishFilter === "HAS_INELIGIBLE" && catIneligibleCount === 0) {
+        if (polishFilter === "HAS_INELIGIBLE" && totalIneligibleCount === 0) {
           return null;
         }
 
         return {
           cat,
           catNoms,
+          eligibleNoms,
+          ineligibleNoms,
+          phase1EligibleTop5,
+          phase1Ineligible,
           catApprovedCount,
-          catIneligibleCount,
+          totalIneligibleCount,
           isTop5Ready:
             catApprovedCount === MAX_APPROVED_NOMINEES_PER_CATEGORY,
         };
       })
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
-  }, [categories, officialNomineesByCat, polishFilter]);
+  }, [
+    categories,
+    officialNomineesByCat,
+    memberTallies,
+    customTallies,
+    polishFilter,
+  ]);
 
   const currentCustomItems = customTallies[selectedCustomCatId] ?? [];
   const selectedCustomCat = useMemo(
@@ -1237,10 +1397,24 @@ export function AdminDashboardClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              disabled={syncingTop5All || approvingAllTop5 || openingVoting}
+              onClick={handleSyncAndLockTop5All}
+              className="btn-glass inline-flex items-center gap-2 rounded-full border-gold-400/40 bg-gold-500/12 px-4 py-2.5 text-xs font-semibold text-gold-200 hover:bg-gold-500/20 focus-ring"
+            >
+              {syncingTop5All ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Sparkles className="h-4 w-4 text-gold-300" />
+              )}
+              Generate &amp; Lock Top 5 Eligible (All 24)
+            </button>
+
             {approvalSummary.eligiblePending > 0 && (
               <button
                 type="button"
-                disabled={approvingAllTop5 || openingVoting}
+                disabled={approvingAllTop5 || syncingTop5All || openingVoting}
                 onClick={handleApproveTop5All}
                 className="btn-glass inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-semibold focus-ring"
               >
@@ -1255,6 +1429,19 @@ export function AdminDashboardClient({
 
             {votingDeployed ? (
               <>
+                <button
+                  type="button"
+                  disabled={openingVoting || syncingTop5All}
+                  onClick={() => handleDeployVoting(false)}
+                  className="btn-glass inline-flex items-center gap-1.5 rounded-full border-emerald-400/35 bg-emerald-500/12 px-4 py-2.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20 pressable"
+                >
+                  {openingVoting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  Re-Deploy / Refresh Voting
+                </button>
                 <Link
                   href="/vote"
                   className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/40 bg-gold-500/15 px-4 py-2.5 text-xs font-semibold text-gold-200 hover:bg-gold-500/25 pressable"
@@ -1538,7 +1725,7 @@ export function AdminDashboardClient({
               },
               {
                 value: "POLISH",
-                label: `Tab 3 · Top 5 Selection & Finalist Polish (${approvalSummary.categoriesWithFive}/${categories.length || 24} Ready)`,
+                label: `Tab 3 · Finalists & Top 5 Management (${approvalSummary.categoriesWithFive}/${categories.length || 24} Ready)`,
                 icon: Sparkles,
               },
               {
@@ -2193,8 +2380,38 @@ export function AdminDashboardClient({
             </div>
           </div>
         ) : activeTab === "POLISH" ? (
-          /* TAB 3: TOP 5 SELECTION, ELIGIBILITY & FINALIST POLISH */
+          /* TAB 3: FINALISTS & TOP 5 MANAGEMENT */
           <div className="space-y-5">
+            {/* Top 5 Eligibility Filtering & Sync Banner */}
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-gold-400/35 bg-gold-500/[0.08] p-4">
+              <div className="space-y-1">
+                <h2 className="font-display text-base font-bold text-white">
+                  Finalists &amp; Top 5 Management (All 24 Categories)
+                </h2>
+                <p className="text-xs text-zinc-300 max-w-3xl">
+                  Strict eligibility filtering is enforced automatically: any
+                  nominee marked{" "}
+                  <strong className="text-rose-300">Ineligible</strong> in
+                  moderation is excluded from Top 5 finalist selection and
+                  cannot be deployed to voting unless explicitly restored to
+                  Eligible.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={syncingTop5All || approvingAllTop5}
+                onClick={handleSyncAndLockTop5All}
+                className="btn-gold inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs shrink-0"
+              >
+                {syncingTop5All ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Sparkles className="h-4 w-4" />
+                )}
+                Generate &amp; Lock Top 5 Eligible (All 24 Categories)
+              </button>
+            </div>
+
             {/* Manual Add Box */}
             <div className="panel-card rounded-2xl p-5 space-y-4">
               <div className="flex items-center gap-2 text-sm font-bold text-white">
@@ -2327,14 +2544,17 @@ export function AdminDashboardClient({
               </span>
             </div>
 
-            {/* Existing Official Nominees grouped by category with Eligibility & Top 5 Cap */}
+            {/* Existing Official Nominees + Phase 1 Eligible Preview grouped by category */}
             <div className="space-y-4">
               {filteredPolishCategories.map(
                 ({
                   cat,
-                  catNoms,
+                  eligibleNoms,
+                  ineligibleNoms,
+                  phase1EligibleTop5,
+                  phase1Ineligible,
                   catApprovedCount,
-                  catIneligibleCount,
+                  totalIneligibleCount,
                   isTop5Ready,
                 }) => {
                   return (
@@ -2360,27 +2580,42 @@ export function AdminDashboardClient({
                         >
                           {catApprovedCount}/{MAX_APPROVED_NOMINEES_PER_CATEGORY} Approved
                         </span>
-                        {catIneligibleCount > 0 && (
+                        {totalIneligibleCount > 0 && (
                           <span className="rounded-full border border-rose-400/35 bg-rose-500/12 px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-rose-200">
-                            {catIneligibleCount} Ineligible
+                            {totalIneligibleCount} Excluded (Ineligible)
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          disabled={approvingCatId === cat.id}
-                          onClick={() => handleApproveCategory(cat.id, true)}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 pressable"
+                          disabled={syncingTop5CatId === cat.id}
+                          onClick={() => handleSyncAndLockCategoryTop5(cat.id)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/40 bg-gold-500/15 px-3.5 py-1.5 text-xs font-semibold text-gold-200 hover:bg-gold-500/25 pressable"
                         >
-                          {approvingCatId === cat.id ? (
+                          {syncingTop5CatId === cat.id ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           ) : (
-                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <Sparkles className="h-3.5 w-3.5" />
                           )}
-                          Approve Top 5 Eligible
+                          Sync &amp; Lock Top 5 Eligible
                         </button>
+                        {eligibleNoms.length > 0 && (
+                          <button
+                            type="button"
+                            disabled={approvingCatId === cat.id}
+                            onClick={() => handleApproveCategory(cat.id, true)}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 pressable"
+                          >
+                            {approvingCatId === cat.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                            )}
+                            Approve Existing Top 5
+                          </button>
+                        )}
                         {catApprovedCount > 0 && (
                           <button
                             type="button"
@@ -2394,8 +2629,51 @@ export function AdminDashboardClient({
                       </div>
                     </div>
 
+                    {eligibleNoms.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.02] p-4 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-amber-200">
+                            Phase 1 Eligible Top 5 Preview (Not Promoted Yet)
+                          </span>
+                          <span className="text-[11px] text-zinc-400">
+                            Click &ldquo;Sync &amp; Lock Top 5 Eligible&rdquo;
+                            above to lock these finalists for voting.
+                          </span>
+                        </div>
+                        {phase1EligibleTop5.length === 0 ? (
+                          <p className="text-xs text-zinc-500">
+                            No eligible Phase 1 nominations recorded for this
+                            category yet.
+                          </p>
+                        ) : (
+                          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+                            {phase1EligibleTop5.map((cand, idx) => (
+                              <div
+                                key={cand.key}
+                                className="rounded-xl border border-white/[0.08] bg-[#12121A] px-3 py-2 flex items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-mono text-[10px] font-bold text-gold-300">
+                                    #{idx + 1} Eligible
+                                  </div>
+                                  <div className="text-xs font-semibold text-white truncate">
+                                    {cand.label}
+                                  </div>
+                                  <div className="text-[10px] text-zinc-400 truncate">
+                                    {cand.subtitle}
+                                  </div>
+                                </div>
+                                <span className="rounded bg-white/[0.08] px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums text-gold-300 shrink-0">
+                                  {cand.count}n
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
                     <div className="space-y-2.5">
-                      {catNoms.map((nom) => {
+                      {eligibleNoms.map((nom) => {
                         const d = polishDrafts[nom.id] ?? {
                           display_name: nom.display_name,
                           subtitle: nom.subtitle ?? "",
@@ -2404,10 +2682,7 @@ export function AdminDashboardClient({
                           sort_order: nom.sort_order,
                         };
                         const busy = savingNomineeId === nom.id;
-                        const isIneligible =
-                          nom.eligibility_status === "INELIGIBLE";
-                        const isApproved =
-                          nom.is_approved === true && !isIneligible;
+                        const isApproved = nom.is_approved === true;
                         const atCap =
                           !isApproved &&
                           catApprovedCount >= MAX_APPROVED_NOMINEES_PER_CATEGORY;
@@ -2420,11 +2695,9 @@ export function AdminDashboardClient({
                             key={nom.id}
                             className={cn(
                               "rounded-2xl border p-3.5 space-y-2.5",
-                              isIneligible
-                                ? "border-rose-400/30 bg-rose-500/[0.05]"
-                                : isApproved
-                                  ? "border-emerald-400/30 bg-white/[0.025]"
-                                  : "border-amber-400/30 bg-amber-500/[0.04]"
+                              isApproved
+                                ? "border-emerald-400/30 bg-white/[0.025]"
+                                : "border-amber-400/30 bg-amber-500/[0.04]"
                             )}
                           >
                             <div className="grid gap-2.5 lg:grid-cols-[auto_1fr_1fr_1fr_1.1fr_auto] lg:items-center">
@@ -2436,10 +2709,7 @@ export function AdminDashboardClient({
                                   }
                                   alt={d.display_name}
                                   size={256}
-                                  className={cn(
-                                    "h-9 w-9 rounded-full border border-gold-400/40",
-                                    isIneligible && "opacity-45 grayscale"
-                                  )}
+                                  className="h-9 w-9 rounded-full border border-gold-400/40"
                                 />
                                 <span className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-gold-300">
                                   {nom.nomination_count}n
@@ -2512,37 +2782,19 @@ export function AdminDashboardClient({
                                   onClick={() =>
                                     handleSetNomineeEligibility(
                                       nom.id,
-                                      isIneligible ? "ELIGIBLE" : "INELIGIBLE"
+                                      "INELIGIBLE"
                                     )
                                   }
-                                  className={cn(
-                                    "inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-bold pressable",
-                                    isIneligible
-                                      ? "border-rose-400/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
-                                      : "border-white/[0.12] bg-white/[0.05] text-zinc-300 hover:border-rose-400/40 hover:text-rose-200"
-                                  )}
-                                  title={
-                                    isIneligible
-                                      ? "Ineligible — click to mark Eligible"
-                                      : "Eligible — click to mark Ineligible"
-                                  }
+                                  className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.05] px-3 py-1.5 text-[11px] font-bold text-zinc-300 hover:border-rose-400/40 hover:text-rose-200 pressable"
+                                  title="Eligible — click to mark Ineligible"
                                 >
-                                  {isIneligible ? (
-                                    <>
-                                      <Ban className="h-3 w-3" />
-                                      Ineligible
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Check className="h-3 w-3 text-emerald-300" />
-                                      Eligible
-                                    </>
-                                  )}
+                                  <Check className="h-3 w-3 text-emerald-300" />
+                                  Eligible
                                 </button>
 
                                 <button
                                   type="button"
-                                  disabled={busy || isIneligible || atCap}
+                                  disabled={busy || atCap}
                                   onClick={() =>
                                     handleToggleNomineeApproval(
                                       nom.id,
@@ -2556,13 +2808,11 @@ export function AdminDashboardClient({
                                       : "border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-emerald-500/20 hover:text-emerald-200 hover:border-emerald-400/40"
                                   )}
                                   title={
-                                    isIneligible
-                                      ? "Mark Eligible before approving"
-                                      : atCap
-                                        ? "Top 5 slots full for this category"
-                                        : isApproved
-                                          ? "Approved in Top 5 — click to remove"
-                                          : "Click to approve into Top 5"
+                                    atCap
+                                      ? "Top 5 slots full for this category"
+                                      : isApproved
+                                        ? "Approved in Top 5 — click to remove"
+                                        : "Click to approve into Top 5"
                                   }
                                 >
                                   {isApproved ? (
@@ -2636,6 +2886,102 @@ export function AdminDashboardClient({
                         );
                       })}
                     </div>
+                    )}
+
+                    {(ineligibleNoms.length > 0 || phase1Ineligible.length > 0) && (
+                      <div className="rounded-2xl border border-rose-400/25 bg-rose-500/[0.04] p-3.5 space-y-2">
+                        <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-rose-300">
+                          <Ban className="h-3.5 w-3.5" />
+                          Excluded / Ineligible Nominees (Blocked from Top 5 &amp; Voting)
+                        </div>
+                        <div className="space-y-1.5">
+                          {ineligibleNoms.map((nom) => {
+                            const busy = savingNomineeId === nom.id;
+                            return (
+                              <div
+                                key={nom.id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/20 bg-black/25 px-3 py-2 text-xs"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-zinc-400">
+                                    {nom.nomination_count}n
+                                  </span>
+                                  <span className="font-semibold text-zinc-400 line-through truncate">
+                                    {nom.display_name}
+                                  </span>
+                                  {nom.eligibility_note && (
+                                    <span className="text-[11px] text-rose-200/80 truncate">
+                                      ({nom.eligibility_note})
+                                    </span>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    handleSetNomineeEligibility(
+                                      nom.id,
+                                      "ELIGIBLE"
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/12 px-3 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/22 pressable shrink-0"
+                                >
+                                  {busy ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Check className="h-3 w-3" />
+                                  )}
+                                  Restore Eligible
+                                </button>
+                              </div>
+                            );
+                          })}
+                          {phase1Ineligible.map((item) => {
+                            const busy =
+                              busyEligibilityKey === `${cat.id}:${item.key}`;
+                            return (
+                              <div
+                                key={`p1-inelig-${item.key}`}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/20 bg-black/25 px-3 py-2 text-xs"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-zinc-400">
+                                    {item.count}n
+                                  </span>
+                                  <span className="font-semibold text-zinc-400 line-through truncate">
+                                    {item.label}
+                                  </span>
+                                  {item.note && (
+                                    <span className="text-[11px] text-rose-200/80 truncate">
+                                      ({item.note})
+                                    </span>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    handleSetCandidateEligibility(
+                                      cat.id,
+                                      item.key,
+                                      "ELIGIBLE"
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/12 px-3 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/22 pressable shrink-0"
+                                >
+                                  {busy ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Check className="h-3 w-3" />
+                                  )}
+                                  Restore Eligible
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}

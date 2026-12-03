@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { checkCandidateKeysIneligible } from "@/lib/admin-eligibility";
 import { CACHE_KEYS, invalidateCacheKey } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
-import { normalizeDuoPair } from "@/lib/constants";
+import { normalizeCustomValue, normalizeDuoPair } from "@/lib/constants";
 import { upgradeDiscordAvatarUrl } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -66,6 +67,37 @@ export async function POST(request: NextRequest) {
     payload.duo_member_1_id = pair.duo_member_1_id;
     payload.duo_member_2_id = pair.duo_member_2_id;
     payload.duo_pair_key = pair.duo_pair_key;
+  }
+
+  const candidateKeys: string[] = [];
+  if (nomineeType === "MEMBER") {
+    if (typeof payload.target_discord_id === "string" && payload.target_discord_id) {
+      candidateKeys.push(payload.target_discord_id);
+    }
+    const normDisplay = normalizeCustomValue(displayName);
+    if (normDisplay) candidateKeys.push(normDisplay);
+  } else if (nomineeType === "DUO") {
+    if (typeof payload.duo_pair_key === "string" && payload.duo_pair_key) {
+      candidateKeys.push(payload.duo_pair_key);
+    }
+  } else {
+    const normDisplay = normalizeCustomValue(displayName);
+    if (normDisplay) candidateKeys.push(normDisplay);
+  }
+
+  const eligibilityCheck = await checkCandidateKeysIneligible(
+    admin,
+    categoryId,
+    candidateKeys
+  );
+  if (eligibilityCheck.ineligible) {
+    return NextResponse.json(
+      {
+        error:
+          "This nominee is marked Ineligible in moderation review. Explicitly mark them Eligible again before adding them to finalists.",
+      },
+      { status: 400 }
+    );
   }
 
   // Always start manually added nominees as Eligible + Pending Approval

@@ -4,6 +4,25 @@
 -- Safe & idempotent for existing Supabase projects.
 -- ============================================================================
 
+-- 0. Ensure nomination_reviews exists so ballot RPC eligibility guards remain standalone
+CREATE TABLE IF NOT EXISTS public.nomination_reviews (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  category_id integer NOT NULL REFERENCES public.categories(id) ON DELETE CASCADE,
+  candidate_key text NOT NULL,
+  eligibility_status text NOT NULL DEFAULT 'ELIGIBLE'
+    CHECK (eligibility_status IN ('ELIGIBLE', 'INELIGIBLE')),
+  eligibility_note text NULL,
+  reviewed_by text NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_nomination_review_candidate UNIQUE (category_id, candidate_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_nomination_reviews_category
+  ON public.nomination_reviews (category_id);
+
+ALTER TABLE public.nomination_reviews ENABLE ROW LEVEL SECURITY;
+
 -- 1. Persistent Ticket Wallet & Streak State per Verified Member
 CREATE TABLE IF NOT EXISTS public.vote_ticket_wallets (
   voter_discord_id text PRIMARY KEY REFERENCES public.server_members(discord_id) ON DELETE CASCADE,
@@ -366,6 +385,20 @@ BEGIN
       FROM public.official_nominees n
       WHERE n.is_approved = true
         AND n.eligibility_status = 'ELIGIBLE'
+        AND NOT EXISTS (
+          SELECT 1
+          FROM public.nomination_reviews nr
+          WHERE nr.category_id = n.category_id
+            AND nr.eligibility_status = 'INELIGIBLE'
+            AND (
+              (n.target_discord_id IS NOT NULL AND nr.candidate_key = n.target_discord_id)
+              OR (n.duo_pair_key IS NOT NULL AND nr.candidate_key = n.duo_pair_key)
+              OR (
+                n.nominee_type = 'CUSTOM'
+                AND nr.candidate_key = lower(regexp_replace(btrim(n.display_name), '\s+', ' ', 'g'))
+              )
+            )
+        )
     ) ranked
     WHERE rn <= 5
   )

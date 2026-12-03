@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { getOfficialNomineeCandidateKey } from "@/lib/admin-eligibility";
 import { CACHE_KEYS, invalidateCacheKey } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { normalizeCustomValue } from "@/lib/constants";
@@ -87,18 +88,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: revErr.message }, { status: 500 });
     }
 
-    // Sync any matching row in official_nominees
+    // Sync all matching rows in official_nominees
     const { data: catNominees } = await admin
       .from("official_nominees")
       .select("*")
       .eq("category_id", categoryId);
 
-    const matchingNominee = ((catNominees as OfficialNominee[] | null) ?? []).find(
-      (n) => getCandidateKeyFromNominee(n) === candidateKey
+    const matchingNominees = ((catNominees as OfficialNominee[] | null) ?? []).filter(
+      (n) =>
+        getOfficialNomineeCandidateKey(n) === candidateKey ||
+        (n.nominee_type === "CUSTOM" &&
+          n.display_name &&
+          normalizeCustomValue(n.display_name) === candidateKey)
     );
 
     let updatedNominee: OfficialNominee | null = null;
-    if (matchingNominee) {
+    if (matchingNominees.length > 0) {
       const updatePayload: Record<string, unknown> = {
         eligibility_status: eligibilityStatus,
         eligibility_note: eligibilityNote,
@@ -106,17 +111,23 @@ export async function POST(request: NextRequest) {
       if (eligibilityStatus === "INELIGIBLE") {
         updatePayload.is_approved = false;
       }
-      const { data: patched, error: patchErr } = await admin
+      const { data: patchedRows, error: patchErr } = await admin
         .from("official_nominees")
         .update(updatePayload)
-        .eq("id", matchingNominee.id)
-        .select("*")
-        .single();
+        .in(
+          "id",
+          matchingNominees.map((m) => m.id)
+        )
+        .select("*");
 
       if (patchErr && isMissingSchemaError(patchErr)) {
         return NextResponse.json({ error: MIGRATION_MSG }, { status: 400 });
       }
-      updatedNominee = (patched as OfficialNominee | null) ?? null;
+      if (patchErr) {
+        return NextResponse.json({ error: patchErr.message }, { status: 500 });
+      }
+      updatedNominee =
+        ((patchedRows as OfficialNominee[] | null) ?? [])[0] ?? null;
       invalidateCacheKey(CACHE_KEYS.APPROVED_TOP5_NOMINEES);
     }
 

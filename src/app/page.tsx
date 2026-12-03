@@ -6,7 +6,10 @@ import {
   createServerSupabaseClient,
   hasSupabaseEnv,
 } from "@/lib/supabase/server";
-import { applyDevVotingSettingsOverride } from "@/lib/dev-voting-override";
+import {
+  applyVotingPhaseOverride,
+  getOwnerVotingPreviewState,
+} from "@/lib/dev-voting-override";
 import { getEffectivePhase } from "@/lib/time";
 import type { Category, SiteSettings } from "@/types/database";
 
@@ -53,7 +56,11 @@ export default async function HomePage() {
     }
   }
 
-  settings = applyDevVotingSettingsOverride(settings) ?? settings;
+  const ownerPreview = await getOwnerVotingPreviewState(session.discordId);
+  settings =
+    applyVotingPhaseOverride(settings, {
+      ownerPreview: ownerPreview.active,
+    }) ?? settings;
 
   const effectivePhase = getEffectivePhase(settings);
 

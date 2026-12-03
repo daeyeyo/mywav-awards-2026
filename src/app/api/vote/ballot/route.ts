@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { PHASE_META } from "@/lib/constants";
 import {
-  applyDevVotingSettingsOverride,
+  applyVotingPhaseOverride,
   devGetRecentBallots,
   devGetSandboxVoteTotals,
   devGetTicketState,
@@ -9,6 +10,7 @@ import {
   fillDevPlaceholderFinalists,
   getDevMockMytDate,
   getEffectiveMytDateString,
+  getOwnerVotingPreviewState,
   isDevForceVotingPhase,
 } from "@/lib/dev-voting-override";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -72,15 +74,21 @@ export async function GET() {
     ? createAdminSupabaseClient()
     : await createServerSupabaseClient();
 
-  const [rawSettings, categories] = await Promise.all([
+  const [rawSettings, categories, ownerPreview] = await Promise.all([
     getCachedSiteSettings(db),
     getCachedCategories(db),
+    getOwnerVotingPreviewState(session.discordId),
   ]);
 
-  const settings = applyDevVotingSettingsOverride(rawSettings);
+  const realPhase = getEffectivePhase(rawSettings, now);
+  const realVotingLive = isVotingLive(rawSettings, now);
+  const settings = applyVotingPhaseOverride(rawSettings, {
+    ownerPreview: ownerPreview.active,
+  });
   const votingDeployed = isVotingDeployed(settings);
   const effectivePhase = getEffectivePhase(settings, now);
   const votingLive = isVotingLive(settings, now);
+  const ownerPreviewActive = ownerPreview.active && !realVotingLive;
 
   // Strictly only show live percentages when voting is live in Phase 3 and enabled; NEVER in Blind Finale!
   const showPercentages =
@@ -235,6 +243,8 @@ export async function GET() {
     migration_needed: migrationNeeded,
     dev_override_active: devOverride,
     dev_mock_myt_date: devOverride ? getDevMockMytDate() : null,
+    owner_preview_active: ownerPreviewActive,
+    real_phase_label: PHASE_META[realPhase]?.shortLabel ?? "Nomination Review",
   });
 }
 
@@ -272,8 +282,14 @@ export async function POST(request: NextRequest) {
     ? createAdminSupabaseClient()
     : await createServerSupabaseClient();
 
-  const rawSettings = await getCachedSiteSettings(db);
-  const settings = applyDevVotingSettingsOverride(rawSettings);
+  const [rawSettings, ownerPreview] = await Promise.all([
+    getCachedSiteSettings(db),
+    getOwnerVotingPreviewState(session.discordId),
+  ]);
+  const realVotingLive = isVotingLive(rawSettings, now);
+  const settings = applyVotingPhaseOverride(rawSettings, {
+    ownerPreview: ownerPreview.active,
+  });
   if (!isVotingLive(settings, now)) {
     return NextResponse.json(
       {
@@ -409,6 +425,135 @@ export async function POST(request: NextRequest) {
       votes: entries,
       today_myt: todayMyt,
       dev_override_active: true,
+    });
+  }
+
+  if (!realVotingLive && ownerPreview.active) {
+    if (!hasSupabaseAdminEnv()) {
+      return NextResponse.json(
+        { error: "SUPABASE_SERVICE_ROLE_KEY is required for Owner Voting Preview." },
+        { status: 500 }
+      );
+    }
+
+    const admin = createAdminSupabaseClient();
+    const { data: walletRow, error: walletErr } = await admin
+      .from("vote_ticket_wallets")
+      .select("*")
+      .eq("voter_discord_id", session.discordId)
+      .maybeSingle();
+
+    if (walletErr) {
+      if (isMissingMigrationObject(walletErr)) {
+        return NextResponse.json({ error: MIGRATION_MSG }, { status: 400 });
+      }
+      return NextResponse.json({ error: walletErr.message }, { status: 500 });
+    }
+
+    const wallet = walletRow as VoteTicketWallet | null;
+    if (!wallet || wallet.available_tickets < 1) {
+      return NextResponse.json(
+        {
+          error:
+            "You need at least 1 available Vote Ticket to submit a 24-category ballot. Claim your Daily Check-in Ticket first!",
+          code: "INSUFFICIENT_TICKETS",
+        },
+        { status: 403 }
+      );
+    }
+
+    const { data: deductedWallet, error: deductErr } = await admin
+      .from("vote_ticket_wallets")
+      .update({
+        available_tickets: wallet.available_tickets - 1,
+        total_spent: wallet.total_spent + 1,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("voter_discord_id", session.discordId)
+      .eq("available_tickets", wallet.available_tickets)
+      .select("*")
+      .maybeSingle();
+
+    if (deductErr) {
+      return NextResponse.json({ error: deductErr.message }, { status: 500 });
+    }
+    if (!deductedWallet) {
+      return NextResponse.json(
+        {
+          error:
+            "You need at least 1 available Vote Ticket to submit a 24-category ballot. Claim your Daily Check-in Ticket first!",
+          code: "INSUFFICIENT_TICKETS",
+        },
+        { status: 403 }
+      );
+    }
+
+    const refundTicket = async () => {
+      await admin
+        .from("vote_ticket_wallets")
+        .update({
+          available_tickets: wallet.available_tickets,
+          total_spent: wallet.total_spent,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("voter_discord_id", session.discordId);
+    };
+
+    const { count: existingBallotCount } = await admin
+      .from("daily_ballots")
+      .select("*", { count: "exact", head: true })
+      .eq("voter_discord_id", session.discordId);
+
+    const ballotNumber = (existingBallotCount ?? 0) + 1;
+
+    const { data: insertedBallot, error: ballotErr } = await admin
+      .from("daily_ballots")
+      .insert({
+        voter_discord_id: session.discordId,
+        vote_date: todayMyt,
+        categories_voted: categories.length,
+        receipt_code: receiptCode,
+        tickets_spent: 1,
+        ballot_number: ballotNumber,
+      })
+      .select("*")
+      .single();
+
+    if (ballotErr || !insertedBallot) {
+      await refundTicket();
+      return NextResponse.json(
+        { error: ballotErr?.message ?? "Failed to record ballot." },
+        { status: 500 }
+      );
+    }
+
+    const ballot = insertedBallot as DailyBallot;
+    const voteRows = entries.map((e) => ({
+      ballot_id: ballot.id,
+      category_id: e.category_id,
+      nominee_id: e.nominee_id,
+      voter_discord_id: session.discordId,
+      vote_date: todayMyt,
+    }));
+
+    const { error: votesErr } = await admin.from("votes").insert(voteRows);
+    if (votesErr) {
+      await admin.from("daily_ballots").delete().eq("id", ballot.id);
+      await refundTicket();
+      return NextResponse.json({ error: votesErr.message }, { status: 500 });
+    }
+
+    invalidateCacheKey(CACHE_KEYS.VOTE_TOTALS);
+
+    return NextResponse.json({
+      ballot: {
+        ...ballot,
+        votes: entries,
+      },
+      wallet: deductedWallet as VoteTicketWallet,
+      votes: entries,
+      today_myt: todayMyt,
+      owner_preview_active: true,
     });
   }
 

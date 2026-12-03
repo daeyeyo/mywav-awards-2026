@@ -1,13 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
 import {
+  buildIneligibleKeySet,
+  isNomineeIneligible,
+} from "@/lib/admin-eligibility";
+import {
   MAX_APPROVED_NOMINEES_PER_CATEGORY,
   normalizeCategoriesDisplay,
 } from "@/lib/constants";
 import { CACHE_KEYS, invalidateCacheKey } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { chunkArray, fetchAllRows } from "@/lib/supabase/paginate";
-import type { Category, OfficialNominee } from "@/types/database";
+import type {
+  Category,
+  NominationReview,
+  OfficialNominee,
+} from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
@@ -46,8 +54,21 @@ export async function POST(request: NextRequest) {
 
     const nominee = existing as OfficialNominee;
 
+    const reviewsRes = await fetchAllRows<NominationReview>((from, to) =>
+      admin
+        .from("nomination_reviews")
+        .select("*")
+        .eq("category_id", nominee.category_id)
+        .order("id", { ascending: true })
+        .range(from, to)
+    );
+    const ineligibleKeys = buildIneligibleKeySet(
+      reviewsRes.error ? [] : reviewsRes.data,
+      [nominee]
+    );
+
     if (isApproved) {
-      if (nominee.eligibility_status === "INELIGIBLE") {
+      if (isNomineeIneligible(nominee, ineligibleKeys)) {
         return NextResponse.json(
           {
             error:
@@ -120,19 +141,35 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const { data: catNominees, error: fetchErr } = await admin
-      .from("official_nominees")
-      .select("*")
-      .eq("category_id", categoryId)
-      .order("sort_order", { ascending: true })
-      .order("nomination_count", { ascending: false });
+    const [{ data: catNominees, error: fetchErr }, reviewsRes] =
+      await Promise.all([
+        admin
+          .from("official_nominees")
+          .select("*")
+          .eq("category_id", categoryId)
+          .order("sort_order", { ascending: true })
+          .order("nomination_count", { ascending: false })
+          .order("id", { ascending: true }),
+        fetchAllRows<NominationReview>((from, to) =>
+          admin
+            .from("nomination_reviews")
+            .select("*")
+            .eq("category_id", categoryId)
+            .order("id", { ascending: true })
+            .range(from, to)
+        ),
+      ]);
 
     if (fetchErr) {
       return NextResponse.json({ error: fetchErr.message }, { status: 500 });
     }
 
     const list = (catNominees as OfficialNominee[] | null) ?? [];
-    const eligible = list.filter((n) => n.eligibility_status !== "INELIGIBLE");
+    const ineligibleKeys = buildIneligibleKeySet(
+      reviewsRes.error ? [] : reviewsRes.data,
+      list
+    );
+    const eligible = list.filter((n) => !isNomineeIneligible(n, ineligibleKeys));
     const topIds = eligible
       .slice(0, MAX_APPROVED_NOMINEES_PER_CATEGORY)
       .map((n) => n.id);
@@ -180,21 +217,35 @@ export async function POST(request: NextRequest) {
   }
 
   if (action === "approve_top_5_all") {
-    const { data: allNominees, error: fetchErr } =
-      await fetchAllRows<OfficialNominee>((from, to) =>
-        admin
-          .from("official_nominees")
-          .select("*")
-          .order("category_id", { ascending: true })
-          .order("sort_order", { ascending: true })
-          .order("nomination_count", { ascending: false })
-          .order("id", { ascending: true })
-          .range(from, to)
-      );
+    const [{ data: allNominees, error: fetchErr }, reviewsRes] =
+      await Promise.all([
+        fetchAllRows<OfficialNominee>((from, to) =>
+          admin
+            .from("official_nominees")
+            .select("*")
+            .order("category_id", { ascending: true })
+            .order("sort_order", { ascending: true })
+            .order("nomination_count", { ascending: false })
+            .order("id", { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllRows<NominationReview>((from, to) =>
+          admin
+            .from("nomination_reviews")
+            .select("*")
+            .order("id", { ascending: true })
+            .range(from, to)
+        ),
+      ]);
 
     if (fetchErr) {
       return NextResponse.json({ error: fetchErr.message }, { status: 500 });
     }
+
+    const ineligibleKeys = buildIneligibleKeySet(
+      reviewsRes.error ? [] : reviewsRes.data,
+      allNominees
+    );
 
     const byCat = new Map<number, OfficialNominee[]>();
     for (const n of allNominees) {
@@ -210,7 +261,7 @@ export async function POST(request: NextRequest) {
     for (const [, list] of byCat) {
       const top5Ids = new Set(
         list
-          .filter((n) => n.eligibility_status !== "INELIGIBLE")
+          .filter((n) => !isNomineeIneligible(n, ineligibleKeys))
           .slice(0, MAX_APPROVED_NOMINEES_PER_CATEGORY)
           .map((n) => n.id)
       );
@@ -257,6 +308,7 @@ export async function POST(request: NextRequest) {
     const [
       { data: categories, error: catErr },
       { data: allNominees, error: nomErr },
+      reviewsRes,
     ] = await Promise.all([
       admin.from("categories").select("*").order("sort_order", { ascending: true }),
       fetchAllRows<OfficialNominee>((from, to) =>
@@ -265,6 +317,13 @@ export async function POST(request: NextRequest) {
           .select("*")
           .order("category_id", { ascending: true })
           .order("sort_order", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows<NominationReview>((from, to) =>
+        admin
+          .from("nomination_reviews")
+          .select("*")
           .order("id", { ascending: true })
           .range(from, to)
       ),
@@ -281,9 +340,13 @@ export async function POST(request: NextRequest) {
       (categories as Category[] | null) ?? []
     );
     const nomList = (allNominees as OfficialNominee[] | null) ?? [];
+    const ineligibleKeys = buildIneligibleKeySet(
+      reviewsRes.error ? [] : reviewsRes.data,
+      nomList
+    );
 
     const invalidApproved = nomList.filter(
-      (n) => n.is_approved === true && n.eligibility_status === "INELIGIBLE"
+      (n) => n.is_approved === true && isNomineeIneligible(n, ineligibleKeys)
     );
     if (invalidApproved.length > 0) {
       return NextResponse.json(
@@ -297,7 +360,7 @@ export async function POST(request: NextRequest) {
 
     const approvedByCat = new Map<number, OfficialNominee[]>();
     for (const n of nomList) {
-      if (n.is_approved === true && n.eligibility_status !== "INELIGIBLE") {
+      if (n.is_approved === true && !isNomineeIneligible(n, ineligibleKeys)) {
         const arr = approvedByCat.get(n.category_id) ?? [];
         arr.push(n);
         approvedByCat.set(n.category_id, arr);

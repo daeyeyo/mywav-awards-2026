@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { checkCandidateKeysIneligible } from "@/lib/admin-eligibility";
 import { CACHE_KEYS, invalidateCacheKey } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { chunkArray, fetchAllRows } from "@/lib/supabase/paginate";
@@ -47,6 +48,23 @@ export async function POST(request: NextRequest) {
 
   const admin = createAdminSupabaseClient();
   const newNormalized = normalizeCustomValue(officialTitle);
+
+  if (promoteToOfficial) {
+    const eligibilityCheck = await checkCandidateKeysIneligible(
+      admin,
+      categoryId,
+      Array.from(new Set([...rawValues, newNormalized]))
+    );
+    if (eligibilityCheck.ineligible) {
+      return NextResponse.json(
+        {
+          error:
+            "One or more selected entries are marked Ineligible. Mark them Eligible first before promoting into finalists.",
+        },
+        { status: 400 }
+      );
+    }
+  }
 
   // Under multi-nominations, a single user might have submitted two variants
   // (e.g. "kotone" and "kotone bot") or already have the canonical value.
@@ -130,6 +148,15 @@ export async function POST(request: NextRequest) {
     );
 
     if (existing) {
+      if (existing.eligibility_status === "INELIGIBLE") {
+        return NextResponse.json(
+          {
+            error:
+              "This nominee is marked Ineligible. Mark them Eligible first before promoting into finalists.",
+          },
+          { status: 400 }
+        );
+      }
       const { data: patched, error: patchErr } = await admin
         .from("official_nominees")
         .update({
@@ -159,26 +186,45 @@ export async function POST(request: NextRequest) {
 
       const { data: inserted, error: insErr } = await admin
         .from("official_nominees")
-        .insert({ ...baseInsert, is_approved: false })
+        .insert({
+          ...baseInsert,
+          is_approved: false,
+          eligibility_status: "ELIGIBLE",
+        })
         .select("*")
         .single();
 
       if (insErr) {
-        if (insErr.code === "42703" || insErr.message.includes("is_approved")) {
-          const retry = await admin
+        if (
+          insErr.code === "42703" ||
+          insErr.message.includes("is_approved") ||
+          insErr.message.includes("eligibility_status")
+        ) {
+          const retryApproval = await admin
             .from("official_nominees")
-            .insert(baseInsert)
+            .insert({ ...baseInsert, is_approved: false })
             .select("*")
             .single();
-          if (retry.error) {
-            return NextResponse.json(
-              { error: retry.error.message },
-              { status: 500 }
-            );
+          if (!retryApproval.error) {
+            promotedNominee = retryApproval.data;
+            migrationWarning =
+              "Run supabase/migrations/2026_voting_lifecycle_and_tickets.sql in Supabase SQL Editor to enable full eligibility tracking.";
+          } else {
+            const retry = await admin
+              .from("official_nominees")
+              .insert(baseInsert)
+              .select("*")
+              .single();
+            if (retry.error) {
+              return NextResponse.json(
+                { error: retry.error.message },
+                { status: 500 }
+              );
+            }
+            promotedNominee = retry.data;
+            migrationWarning =
+              "Run supabase/migrations/2026_add_nominee_approval.sql in Supabase SQL Editor to enable explicit is_approved gating.";
           }
-          promotedNominee = retry.data;
-          migrationWarning =
-            "Run supabase/migrations/2026_add_nominee_approval.sql in Supabase SQL Editor to enable explicit is_approved gating.";
         } else {
           return NextResponse.json({ error: insErr.message }, { status: 500 });
         }

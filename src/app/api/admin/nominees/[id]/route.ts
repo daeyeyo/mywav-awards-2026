@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
 import {
+  checkCandidateKeysIneligible,
+  getOfficialNomineeCandidateKey,
+} from "@/lib/admin-eligibility";
+import {
   MAX_APPROVED_NOMINEES_PER_CATEGORY,
   normalizeCustomValue,
 } from "@/lib/constants";
@@ -99,6 +103,24 @@ export async function PATCH(
     updates.is_approved = false;
   } else if (typeof body.is_approved === "boolean") {
     if (body.is_approved) {
+      if (body.eligibility_status === undefined) {
+        const candidateKey = getOfficialNomineeCandidateKey(existing);
+        const eligibilityCheck = await checkCandidateKeysIneligible(
+          admin,
+          existing.category_id,
+          candidateKey ? [candidateKey] : []
+        );
+        if (eligibilityCheck.ineligible) {
+          return NextResponse.json(
+            {
+              error:
+                "This nominee is marked Ineligible in moderation review. Mark them Eligible first before approving into the Top 5.",
+            },
+            { status: 400 }
+          );
+        }
+      }
+
       const { count } = await admin
         .from("official_nominees")
         .select("*", { count: "exact", head: true })

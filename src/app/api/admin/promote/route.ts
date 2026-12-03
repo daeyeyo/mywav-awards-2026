@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
 import {
+  buildIneligibleKeySet,
+  getOfficialNomineeCandidateKey,
+  isNomineeIneligible,
+} from "@/lib/admin-eligibility";
+import {
+  MAX_APPROVED_NOMINEES_PER_CATEGORY,
   getPredefinedCategoryConfig,
   normalizeCategoriesDisplay,
   normalizeCustomValue,
@@ -25,18 +31,24 @@ async function upsertOfficialNomineeWithApprovalFallback(
   row: Record<string, unknown>,
   isApproved: boolean,
   onConflict: string
-): Promise<{ ok: boolean; missingMigration: boolean }> {
+): Promise<{ ok: boolean; id: string | null; missingMigration: boolean }> {
   const withFields = {
     ...row,
     is_approved: isApproved,
     eligibility_status: "ELIGIBLE",
   };
-  const { error } = await admin
+  const { data, error } = await admin
     .from("official_nominees")
-    .upsert(withFields, { onConflict });
+    .upsert(withFields, { onConflict })
+    .select("id")
+    .single();
 
   if (!error) {
-    return { ok: true, missingMigration: false };
+    return {
+      ok: true,
+      id: (data as { id?: string } | null)?.id ?? null,
+      missingMigration: false,
+    };
   }
 
   if (
@@ -46,19 +58,131 @@ async function upsertOfficialNomineeWithApprovalFallback(
   ) {
     const retryWithApproval = await admin
       .from("official_nominees")
-      .upsert({ ...row, is_approved: isApproved }, { onConflict });
+      .upsert({ ...row, is_approved: isApproved }, { onConflict })
+      .select("id")
+      .single();
 
     if (!retryWithApproval.error) {
-      return { ok: true, missingMigration: true };
+      return {
+        ok: true,
+        id: (retryWithApproval.data as { id?: string } | null)?.id ?? null,
+        missingMigration: true,
+      };
     }
 
     const retryBase = await admin
       .from("official_nominees")
-      .upsert(row, { onConflict });
-    return { ok: !retryBase.error, missingMigration: true };
+      .upsert(row, { onConflict })
+      .select("id")
+      .single();
+    return {
+      ok: !retryBase.error,
+      id: (retryBase.data as { id?: string } | null)?.id ?? null,
+      missingMigration: true,
+    };
   }
 
-  return { ok: false, missingMigration: false };
+  return { ok: false, id: null, missingMigration: false };
+}
+
+async function lockCategoryTop5Eligible(
+  admin: ReturnType<typeof createAdminSupabaseClient>,
+  categoryId: number,
+  preferredIds: string[],
+  ineligibleKeys: ReadonlySet<string>
+): Promise<{ approvedCount: number; missingMigration: boolean }> {
+  const { data: catNominees, error: fetchErr } = await admin
+    .from("official_nominees")
+    .select("*")
+    .eq("category_id", categoryId)
+    .order("sort_order", { ascending: true })
+    .order("nomination_count", { ascending: false })
+    .order("id", { ascending: true });
+
+  if (fetchErr) {
+    return { approvedCount: 0, missingMigration: false };
+  }
+
+  const allRows = (catNominees as OfficialNominee[] | null) ?? [];
+  const ineligibleRowIds: string[] = [];
+  const eligibleRows: OfficialNominee[] = [];
+
+  for (const row of allRows) {
+    if (isNomineeIneligible(row, ineligibleKeys)) {
+      ineligibleRowIds.push(row.id);
+    } else {
+      eligibleRows.push(row);
+    }
+  }
+
+  if (ineligibleRowIds.length > 0) {
+    await admin
+      .from("official_nominees")
+      .update({ is_approved: false, eligibility_status: "INELIGIBLE" })
+      .in("id", ineligibleRowIds);
+  }
+
+  const eligibleIdSet = new Set(eligibleRows.map((r) => r.id));
+  const lockedIds: string[] = [];
+  for (const id of preferredIds) {
+    if (
+      eligibleIdSet.has(id) &&
+      !lockedIds.includes(id) &&
+      lockedIds.length < MAX_APPROVED_NOMINEES_PER_CATEGORY
+    ) {
+      lockedIds.push(id);
+    }
+  }
+
+  // If fewer than 5 Phase 1 candidates exist, fill remaining slots with other eligible official rows
+  if (lockedIds.length < MAX_APPROVED_NOMINEES_PER_CATEGORY) {
+    for (const row of eligibleRows) {
+      if (!lockedIds.includes(row.id)) {
+        lockedIds.push(row.id);
+        if (lockedIds.length >= MAX_APPROVED_NOMINEES_PER_CATEGORY) break;
+      }
+    }
+  }
+
+  // Unapprove all others first so the max-5 DB trigger never rejects swaps
+  const toUnapprove = allRows
+    .map((r) => r.id)
+    .filter((id) => !lockedIds.includes(id));
+
+  let missingMigration = false;
+  if (toUnapprove.length > 0) {
+    const { error: unErr } = await admin
+      .from("official_nominees")
+      .update({ is_approved: false })
+      .in("id", toUnapprove);
+    if (
+      unErr &&
+      (unErr.code === "42703" || unErr.message.includes("is_approved"))
+    ) {
+      missingMigration = true;
+    }
+  }
+
+  if (lockedIds.length > 0) {
+    const { error: appErr } = await admin
+      .from("official_nominees")
+      .update({ is_approved: true, eligibility_status: "ELIGIBLE" })
+      .in("id", lockedIds);
+    if (
+      appErr &&
+      (appErr.code === "42703" ||
+        appErr.message.includes("is_approved") ||
+        appErr.message.includes("eligibility_status"))
+    ) {
+      missingMigration = true;
+      await admin
+        .from("official_nominees")
+        .update({ is_approved: true })
+        .in("id", lockedIds);
+    }
+  }
+
+  return { approvedCount: lockedIds.length, missingMigration };
 }
 
 async function promoteForCategory(
@@ -68,10 +192,31 @@ async function promoteForCategory(
   memberMap: Map<string, ServerMember>,
   ineligibleKeys: Set<string>,
   existingByCatKey: Map<string, OfficialNominee>,
-  topN: number
-): Promise<{ promoted: number; skippedIneligible: number; missingMigration: boolean }> {
+  existingAllInCat: OfficialNominee[],
+  topN: number,
+  lockTop5: boolean
+): Promise<{
+  promoted: number;
+  approved: number;
+  skippedIneligible: number;
+  missingMigration: boolean;
+}> {
   let missingMigration = false;
   let skippedIneligible = 0;
+  const upsertedIds: string[] = [];
+
+  // Always enforce unapproved + INELIGIBLE on existing official rows that match ineligibleKeys
+  const existingIneligibleIds = existingAllInCat
+    .filter((row) => isNomineeIneligible(row, ineligibleKeys))
+    .map((row) => row.id);
+  if (existingIneligibleIds.length > 0) {
+    await admin
+      .from("official_nominees")
+      .update({ is_approved: false, eligibility_status: "INELIGIBLE" })
+      .in("id", existingIneligibleIds);
+  }
+
+  let promoted = 0;
 
   if (cat.category_type === "MEMBER") {
     const votersByTarget = new Map<string, Set<string>>();
@@ -82,11 +227,25 @@ async function promoteForCategory(
         votersByTarget.set(n.target_discord_id, set);
       }
     }
+
     const eligibleRanked = Array.from(votersByTarget.entries())
-      .map(([id, set]) => [id, set.size] as [string, number])
-      .sort((a, b) => b[1] - a[1])
-      .filter(([id]) => {
-        if (ineligibleKeys.has(`${cat.id}:${id}`)) {
+      .map(([id, set]) => {
+        const m = memberMap.get(id);
+        return {
+          id,
+          count: set.size,
+          displayName: m?.display_name ?? id,
+          member: m,
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.count - a.count ||
+          a.displayName.localeCompare(b.displayName) ||
+          a.id.localeCompare(b.id)
+      )
+      .filter((entry) => {
+        if (ineligibleKeys.has(`${cat.id}:${entry.id}`)) {
           skippedIneligible++;
           return false;
         }
@@ -94,37 +253,35 @@ async function promoteForCategory(
       })
       .slice(0, topN);
 
-    let promoted = 0;
     for (let idx = 0; idx < eligibleRanked.length; idx++) {
-      const [discordId, count] = eligibleRanked[idx];
-      const m = memberMap.get(discordId);
-      const existing = existingByCatKey.get(`${cat.id}:${discordId}`);
-      const keepApproved = existing?.is_approved === true;
+      const entry = eligibleRanked[idx];
+      const existing = existingByCatKey.get(`${cat.id}:${entry.id}`);
+      const keepApproved = lockTop5 ? false : existing?.is_approved === true;
 
       const res = await upsertOfficialNomineeWithApprovalFallback(
         admin,
         {
           category_id: cat.id,
           nominee_type: "MEMBER",
-          target_discord_id: discordId,
-          display_name: m?.display_name ?? discordId,
-          subtitle: m ? `@${m.username}` : discordId,
-          avatar_url: m?.avatar_url
-            ? upgradeDiscordAvatarUrl(m.avatar_url, 512)
+          target_discord_id: entry.id,
+          display_name: entry.displayName,
+          subtitle: entry.member ? `@${entry.member.username}` : entry.id,
+          avatar_url: entry.member?.avatar_url
+            ? upgradeDiscordAvatarUrl(entry.member.avatar_url, 512)
             : null,
-          nomination_count: count,
+          nomination_count: entry.count,
           sort_order: idx + 1,
         },
         keepApproved,
         "category_id,target_discord_id"
       );
       if (res.missingMigration) missingMigration = true;
-      if (res.ok) promoted++;
+      if (res.ok) {
+        promoted++;
+        if (res.id) upsertedIds.push(res.id);
+      }
     }
-    return { promoted, skippedIneligible, missingMigration };
-  }
-
-  if (cat.category_type === "DUO") {
+  } else if (cat.category_type === "DUO") {
     const counts = new Map<
       string,
       { m1: string; m2: string; voters: Set<string> }
@@ -147,13 +304,27 @@ async function promoteForCategory(
     }
 
     const eligibleRanked = Array.from(counts.entries())
-      .map(
-        ([pairKey, info]) =>
-          [pairKey, { m1: info.m1, m2: info.m2, count: info.voters.size }] as const
+      .map(([pairKey, info]) => {
+        const mem1 = memberMap.get(info.m1);
+        const mem2 = memberMap.get(info.m2);
+        return {
+          pairKey,
+          m1: info.m1,
+          m2: info.m2,
+          mem1,
+          mem2,
+          displayName: `${mem1?.display_name ?? info.m1} × ${mem2?.display_name ?? info.m2}`,
+          count: info.voters.size,
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.count - a.count ||
+          a.displayName.localeCompare(b.displayName) ||
+          a.pairKey.localeCompare(b.pairKey)
       )
-      .sort((a, b) => b[1].count - a[1].count)
-      .filter(([pairKey]) => {
-        if (ineligibleKeys.has(`${cat.id}:${pairKey}`)) {
+      .filter((entry) => {
+        if (ineligibleKeys.has(`${cat.id}:${entry.pairKey}`)) {
           skippedIneligible++;
           return false;
         }
@@ -161,43 +332,40 @@ async function promoteForCategory(
       })
       .slice(0, topN);
 
-    let promoted = 0;
     for (let idx = 0; idx < eligibleRanked.length; idx++) {
-      const [pairKey, info] = eligibleRanked[idx];
-      const mem1 = memberMap.get(info.m1);
-      const mem2 = memberMap.get(info.m2);
-      const existing = existingByCatKey.get(`${cat.id}:${pairKey}`);
-      const keepApproved = existing?.is_approved === true;
+      const entry = eligibleRanked[idx];
+      const existing = existingByCatKey.get(`${cat.id}:${entry.pairKey}`);
+      const keepApproved = lockTop5 ? false : existing?.is_approved === true;
 
       const res = await upsertOfficialNomineeWithApprovalFallback(
         admin,
         {
           category_id: cat.id,
           nominee_type: "DUO",
-          duo_member_1_id: info.m1,
-          duo_member_2_id: info.m2,
-          duo_pair_key: pairKey,
-          display_name: `${mem1?.display_name ?? info.m1} × ${mem2?.display_name ?? info.m2}`,
-          subtitle: `@${mem1?.username ?? info.m1} & @${mem2?.username ?? info.m2}`,
-          avatar_url: mem1?.avatar_url
-            ? upgradeDiscordAvatarUrl(mem1.avatar_url, 512)
+          duo_member_1_id: entry.m1,
+          duo_member_2_id: entry.m2,
+          duo_pair_key: entry.pairKey,
+          display_name: entry.displayName,
+          subtitle: `@${entry.mem1?.username ?? entry.m1} & @${entry.mem2?.username ?? entry.m2}`,
+          avatar_url: entry.mem1?.avatar_url
+            ? upgradeDiscordAvatarUrl(entry.mem1.avatar_url, 512)
             : null,
-          secondary_avatar_url: mem2?.avatar_url
-            ? upgradeDiscordAvatarUrl(mem2.avatar_url, 512)
+          secondary_avatar_url: entry.mem2?.avatar_url
+            ? upgradeDiscordAvatarUrl(entry.mem2.avatar_url, 512)
             : null,
-          nomination_count: info.count,
+          nomination_count: entry.count,
           sort_order: idx + 1,
         },
         keepApproved,
         "category_id,duo_pair_key"
       );
       if (res.missingMigration) missingMigration = true;
-      if (res.ok) promoted++;
+      if (res.ok) {
+        promoted++;
+        if (res.id) upsertedIds.push(res.id);
+      }
     }
-    return { promoted, skippedIneligible, missingMigration };
-  }
-
-  if (cat.category_type === "CUSTOM") {
+  } else if (cat.category_type === "CUSTOM") {
     const predefined = getPredefinedCategoryConfig(cat);
     const counts = new Map<
       string,
@@ -231,15 +399,16 @@ async function promoteForCategory(
             bestLabel = label;
           }
         }
-        return [norm, { displayName: bestLabel, count: info.voters.size }] as const;
+        return { norm, displayName: bestLabel, count: info.voters.size };
       })
       .sort(
         (a, b) =>
-          b[1].count - a[1].count ||
-          a[1].displayName.localeCompare(b[1].displayName)
+          b.count - a.count ||
+          a.displayName.localeCompare(b.displayName) ||
+          a.norm.localeCompare(b.norm)
       )
-      .filter(([norm]) => {
-        if (ineligibleKeys.has(`${cat.id}:${norm}`)) {
+      .filter((entry) => {
+        if (ineligibleKeys.has(`${cat.id}:${entry.norm}`)) {
           skippedIneligible++;
           return false;
         }
@@ -247,39 +416,47 @@ async function promoteForCategory(
       })
       .slice(0, topN);
 
-    let promoted = 0;
     for (let idx = 0; idx < eligibleRanked.length; idx++) {
-      const [norm, info] = eligibleRanked[idx];
-      const existing = existingByCatKey.get(`${cat.id}:${norm}`);
+      const entry = eligibleRanked[idx];
+      const existing = existingByCatKey.get(`${cat.id}:${entry.norm}`);
       if (existing) {
         const { error: updErr } = await admin
           .from("official_nominees")
           .update({
-            display_name: info.displayName,
-            nomination_count: info.count,
+            display_name: entry.displayName,
+            nomination_count: entry.count,
             sort_order: idx + 1,
+            eligibility_status: "ELIGIBLE",
           })
           .eq("id", existing.id);
-        if (!updErr) promoted++;
+        if (!updErr) {
+          promoted++;
+          upsertedIds.push(existing.id);
+        }
       } else {
         const baseInsert = {
           category_id: cat.id,
           nominee_type: "CUSTOM",
-          display_name: info.displayName,
+          display_name: entry.displayName,
           subtitle: predefined?.defaultSubtitle ?? "Community Nominee",
-          nomination_count: info.count,
+          nomination_count: entry.count,
           sort_order: idx + 1,
         };
-        const { error: insErr } = await admin
+        const { data: insData, error: insErr } = await admin
           .from("official_nominees")
           .insert({
             ...baseInsert,
             is_approved: false,
             eligibility_status: "ELIGIBLE",
-          });
+          })
+          .select("id")
+          .single();
 
         if (!insErr) {
           promoted++;
+          if ((insData as { id?: string } | null)?.id) {
+            upsertedIds.push((insData as { id: string }).id);
+          }
         } else if (
           insErr.code === "42703" ||
           insErr.message.includes("eligibility_status") ||
@@ -288,23 +465,45 @@ async function promoteForCategory(
           missingMigration = true;
           const retryApproval = await admin
             .from("official_nominees")
-            .insert({ ...baseInsert, is_approved: false });
+            .insert({ ...baseInsert, is_approved: false })
+            .select("id")
+            .single();
           if (!retryApproval.error) {
             promoted++;
+            if ((retryApproval.data as { id?: string } | null)?.id) {
+              upsertedIds.push((retryApproval.data as { id: string }).id);
+            }
           } else {
             const retryBase = await admin
               .from("official_nominees")
-              .insert(baseInsert);
-            if (!retryBase.error) promoted++;
+              .insert(baseInsert)
+              .select("id")
+              .single();
+            if (!retryBase.error) {
+              promoted++;
+              if ((retryBase.data as { id?: string } | null)?.id) {
+                upsertedIds.push((retryBase.data as { id: string }).id);
+              }
+            }
           }
         }
       }
     }
-
-    return { promoted, skippedIneligible, missingMigration };
   }
 
-  return { promoted: 0, skippedIneligible: 0, missingMigration: false };
+  let approved = 0;
+  if (lockTop5) {
+    const lockRes = await lockCategoryTop5Eligible(
+      admin,
+      cat.id,
+      upsertedIds,
+      ineligibleKeys
+    );
+    approved = lockRes.approvedCount;
+    if (lockRes.missingMigration) missingMigration = true;
+  }
+
+  return { promoted, approved, skippedIneligible, missingMigration };
 }
 
 export async function POST(request: NextRequest) {
@@ -315,7 +514,9 @@ export async function POST(request: NextRequest) {
 
   const body = await request.json().catch(() => null);
   const topN = Math.min(10, Math.max(1, Number(body?.top_n ?? 5)));
+  const autoAllCategories = Boolean(body?.auto_promote_all_categories);
   const autoAllMembers = Boolean(body?.auto_promote_all_members);
+  const lockTop5 = Boolean(body?.lock_top5);
   const categoryId = body?.category_id ? Number(body.category_id) : null;
 
   const admin = createAdminSupabaseClient();
@@ -376,39 +577,40 @@ export async function POST(request: NextRequest) {
     memberMap.set(m.discord_id, m);
   }
 
-  const ineligibleKeys = new Set<string>();
-  const existingByCatKey = new Map<string, OfficialNominee>();
+  const reviewsList = reviewsRes.error ? [] : reviewsRes.data;
+  const ineligibleKeys = buildIneligibleKeySet(
+    reviewsList,
+    existingOfficialRes.data
+  );
 
-  for (const r of reviewsRes.data) {
-    if (r.eligibility_status === "INELIGIBLE") {
-      ineligibleKeys.add(`${r.category_id}:${r.candidate_key}`);
-    }
-  }
+  const existingByCatKey = new Map<string, OfficialNominee>();
+  const existingByCat = new Map<number, OfficialNominee[]>();
+
   for (const off of existingOfficialRes.data) {
-    const key =
-      off.target_discord_id ??
-      off.duo_pair_key ??
-      (off.nominee_type === "CUSTOM" && off.display_name
-        ? normalizeCustomValue(off.display_name)
-        : null);
+    const arr = existingByCat.get(off.category_id) ?? [];
+    arr.push(off);
+    existingByCat.set(off.category_id, arr);
+
+    const key = getOfficialNomineeCandidateKey(off);
     if (key) {
       existingByCatKey.set(`${off.category_id}:${key}`, off);
-      if (off.eligibility_status === "INELIGIBLE") {
-        ineligibleKeys.add(`${off.category_id}:${key}`);
-      }
     }
   }
 
   let totalPromoted = 0;
+  let totalApproved = 0;
   let totalSkippedIneligible = 0;
+  let categoriesWithFive = 0;
   let missingMigration = Boolean(
     reviewsRes.error && reviewsRes.error.code === "42P01"
   );
 
-  if (autoAllMembers) {
-    const targets = catList.filter(
-      (c) => c.category_type === "MEMBER" || c.category_type === "DUO"
-    );
+  if (autoAllCategories || autoAllMembers) {
+    const targets = autoAllCategories
+      ? catList
+      : catList.filter(
+          (c) => c.category_type === "MEMBER" || c.category_type === "DUO"
+        );
     for (const cat of targets) {
       const res = await promoteForCategory(
         admin,
@@ -417,17 +619,27 @@ export async function POST(request: NextRequest) {
         memberMap,
         ineligibleKeys,
         existingByCatKey,
-        topN
+        existingByCat.get(cat.id) ?? [],
+        topN,
+        lockTop5
       );
       totalPromoted += res.promoted;
+      totalApproved += res.approved;
       totalSkippedIneligible += res.skippedIneligible;
+      if (res.approved >= MAX_APPROVED_NOMINEES_PER_CATEGORY) {
+        categoriesWithFive++;
+      }
       if (res.missingMigration) missingMigration = true;
     }
+
     invalidateCacheKey(CACHE_KEYS.APPROVED_TOP5_NOMINEES);
     return NextResponse.json({
       promoted_count: totalPromoted,
+      approved_count: totalApproved,
       skipped_ineligible: totalSkippedIneligible,
       categories_processed: targets.length,
+      categories_with_five: categoriesWithFive,
+      locked_top5: lockTop5,
       migration_warning: missingMigration
         ? "Run supabase/migrations/2026_voting_lifecycle_and_tickets.sql in Supabase SQL Editor to enable full eligibility & deployment tracking."
         : null,
@@ -436,7 +648,10 @@ export async function POST(request: NextRequest) {
 
   if (!categoryId) {
     return NextResponse.json(
-      { error: "Provide category_id or auto_promote_all_members: true" },
+      {
+        error:
+          "Provide category_id, auto_promote_all_members: true, or auto_promote_all_categories: true",
+      },
       { status: 400 }
     );
   }
@@ -453,12 +668,19 @@ export async function POST(request: NextRequest) {
     memberMap,
     ineligibleKeys,
     existingByCatKey,
-    topN
+    existingByCat.get(cat.id) ?? [],
+    topN,
+    lockTop5
   );
   invalidateCacheKey(CACHE_KEYS.APPROVED_TOP5_NOMINEES);
   return NextResponse.json({
     promoted_count: res.promoted,
+    approved_count: res.approved,
     skipped_ineligible: res.skippedIneligible,
+    categories_processed: 1,
+    categories_with_five:
+      res.approved >= MAX_APPROVED_NOMINEES_PER_CATEGORY ? 1 : 0,
+    locked_top5: lockTop5,
     category_id: cat.id,
     migration_warning: res.missingMigration || missingMigration
       ? "Run supabase/migrations/2026_voting_lifecycle_and_tickets.sql in Supabase SQL Editor to enable full eligibility & deployment tracking."

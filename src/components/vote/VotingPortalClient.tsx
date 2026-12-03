@@ -80,6 +80,8 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
   const [migrationNeeded, setMigrationNeeded] = useState(false);
   const [devOverrideActive, setDevOverrideActive] = useState(false);
   const [devMockMytDate, setDevMockMytDate] = useState<string | null>(null);
+  const [ownerPreviewActive, setOwnerPreviewActive] = useState(false);
+  const [realPhaseLabel, setRealPhaseLabel] = useState("Nomination Review");
   const [resettingDevSandbox, setResettingDevSandbox] = useState(false);
   const [picks, setPicks] = useState<Record<number, string>>({});
 
@@ -139,6 +141,10 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
             ? data.dev_mock_myt_date
             : null
         );
+        setOwnerPreviewActive(Boolean(data.owner_preview_active));
+        if (typeof data.real_phase_label === "string") {
+          setRealPhaseLabel(data.real_phase_label);
+        }
         if (data.wallet) {
           syncWallet(data.wallet);
         }
@@ -646,6 +652,25 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
           )}
         </div>
       </div>
+
+      {ownerPreviewActive && !devOverrideActive && (
+        <div className="rounded-2xl border border-indigo-400/35 bg-indigo-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-medium text-indigo-100">
+            <strong className="font-mono uppercase tracking-[0.1em] text-gold-300 mr-2">
+              Owner Voting Preview Active
+            </strong>
+            Public sees Closed ({realPhaseLabel}) · Using real approved Top 5
+            eligible finalists &amp; live DB (resettable in{" "}
+            <Link
+              href="/admin/audit"
+              className="underline text-gold-200 hover:text-gold-100"
+            >
+              /admin/audit
+            </Link>
+            ).
+          </span>
+        </div>
+      )}
 
       {devOverrideActive && (
         <div className="rounded-2xl border border-indigo-400/40 bg-indigo-500/12 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">

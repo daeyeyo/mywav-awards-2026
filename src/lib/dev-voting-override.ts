@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { cookies } from "next/headers";
+import { isAuditOwnerDiscordId } from "@/lib/auth";
 import { MAX_APPROVED_NOMINEES_PER_CATEGORY } from "@/lib/constants";
 import { getMytDateString } from "@/lib/time";
 import type {
@@ -38,12 +40,10 @@ const globalForSandbox = globalThis as unknown as {
  */
 export function isDevOverrideAllowed(): boolean {
   if (typeof window !== "undefined") return false;
-  if (process.env.VERCEL_ENV === "production") return false;
-  if (process.env.NODE_ENV !== "production") return true;
-  if (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== "production") {
-    return true;
-  }
-  return false;
+  return (
+    process.env.NODE_ENV !== "production" &&
+    process.env.VERCEL_ENV !== "production"
+  );
 }
 
 export function isDevForceVotingPhase(): boolean {
@@ -74,10 +74,88 @@ export function getEffectiveMytDateString(now: Date = new Date()): string {
   return getDevMockMytDate() ?? getMytDateString(now);
 }
 
-export function applyDevVotingSettingsOverride(
-  settings: SiteSettings | null
+export const OWNER_VOTING_PREVIEW_COOKIE = "owner_voting_preview";
+
+function getOwnerPreviewSigningSecret(): string {
+  return (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    "mywav-owner-preview-fallback"
+  );
+}
+
+export function createOwnerPreviewCookieValue(discordId: string): string {
+  const sig = crypto
+    .createHmac("sha256", getOwnerPreviewSigningSecret())
+    .update(`owner_voting_preview:v1:${discordId}`)
+    .digest("hex")
+    .slice(0, 32);
+  return `1.${sig}`;
+}
+
+export function verifyOwnerPreviewCookieValue(
+  rawCookie: string | undefined,
+  discordId: string
+): boolean {
+  if (!rawCookie || !rawCookie.startsWith("1.") || !discordId) return false;
+  const expected = createOwnerPreviewCookieValue(discordId);
+  const actualBuf = Buffer.from(rawCookie, "utf8");
+  const expectedBuf = Buffer.from(expected, "utf8");
+  if (actualBuf.length !== expectedBuf.length) return false;
+  return crypto.timingSafeEqual(actualBuf, expectedBuf);
+}
+
+/**
+ * Env-based Owner Voting Preview flag (works in production too, strictly
+ * restricted to authenticated users listed in `AUDIT_OWNER_DISCORD_IDS`).
+ */
+export function isOwnerVotingPreviewEnvEnabled(): boolean {
+  if (typeof window !== "undefined") return false;
+  const raw = (process.env.OWNER_VOTING_PREVIEW ?? "").trim().toLowerCase();
+  return raw === "true" || raw === "1";
+}
+
+export async function getOwnerVotingPreviewState(
+  discordId: string | null | undefined
+): Promise<{ active: boolean; viaEnv: boolean; viaCookie: boolean }> {
+  if (!discordId || !isAuditOwnerDiscordId(discordId)) {
+    return { active: false, viaEnv: false, viaCookie: false };
+  }
+
+  const viaEnv = isOwnerVotingPreviewEnvEnabled();
+  let viaCookie = false;
+
+  try {
+    const cookieStore = await cookies();
+    const rawCookie = cookieStore.get(OWNER_VOTING_PREVIEW_COOKIE)?.value;
+    viaCookie = verifyOwnerPreviewCookieValue(rawCookie, discordId);
+  } catch {
+    viaCookie = false;
+  }
+
+  return {
+    active: viaEnv || viaCookie,
+    viaEnv,
+    viaCookie,
+  };
+}
+
+export function applyVotingPhaseOverride(
+  settings: SiteSettings | null,
+  options?: { ownerPreview?: boolean }
 ): SiteSettings | null {
-  if (!isDevForceVotingPhase()) return settings;
+  const shouldOverride =
+    isDevForceVotingPhase() || options?.ownerPreview === true;
+  if (!shouldOverride) return settings;
+
+  if (
+    settings?.voting_deployed === true &&
+    (settings.current_phase === "PHASE_3_VOTING" ||
+      settings.current_phase === "PHASE_4_BLIND")
+  ) {
+    return settings;
+  }
+
   const nowIso = new Date().toISOString();
   if (!settings) {
     return {
@@ -87,7 +165,9 @@ export function applyDevVotingSettingsOverride(
       auto_transition: false,
       voting_deployed: true,
       voting_deployed_at: nowIso,
-      voting_deployed_by: "dev-override",
+      voting_deployed_by: options?.ownerPreview
+        ? "owner-preview"
+        : "dev-override",
       show_live_percentages: true,
       ceremony_title: "MYWAV Awards 2026",
       announcement_banner: null,
@@ -99,11 +179,17 @@ export function applyDevVotingSettingsOverride(
     current_phase: "PHASE_3_VOTING",
     voting_deployed: true,
     voting_deployed_at: settings.voting_deployed_at ?? nowIso,
-    show_live_percentages: true,
+    show_live_percentages: settings.show_live_percentages ?? true,
   };
 }
 
-function getPreviousCalendarDate(dateStr: string): string {
+export function applyDevVotingSettingsOverride(
+  settings: SiteSettings | null
+): SiteSettings | null {
+  return applyVotingPhaseOverride(settings);
+}
+
+export function getPreviousCalendarDate(dateStr: string): string {
   if (!isValidCalendarDate(dateStr)) return dateStr;
   const [y, m, d] = dateStr.split("-").map(Number);
   const prev = new Date(Date.UTC(y, m - 1, d - 1));
@@ -119,6 +205,9 @@ export function fillDevPlaceholderFinalists(
 ): OfficialNominee[] {
   const byCat = new Map<number, OfficialNominee[]>();
   for (const n of existingApproved) {
+    if (n.eligibility_status === "INELIGIBLE" || n.is_approved === false) {
+      continue;
+    }
     const arr = byCat.get(n.category_id) ?? [];
     if (arr.length < MAX_APPROVED_NOMINEES_PER_CATEGORY) {
       arr.push(n);

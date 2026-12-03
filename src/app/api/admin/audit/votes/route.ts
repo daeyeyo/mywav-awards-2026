@@ -31,7 +31,13 @@ const PRIVATE_NO_STORE_HEADERS = {
 
 type AuditNominee = Pick<
   OfficialNominee,
-  "id" | "category_id" | "display_name" | "subtitle" | "avatar_url"
+  | "id"
+  | "category_id"
+  | "display_name"
+  | "subtitle"
+  | "avatar_url"
+  | "is_approved"
+  | "eligibility_status"
 >;
 
 type AuditVoter = Pick<
@@ -90,7 +96,9 @@ export async function GET() {
       fetchAllRows<AuditNominee>((from, to) =>
         admin
           .from("official_nominees")
-          .select("id, category_id, display_name, subtitle, avatar_url")
+          .select(
+            "id, category_id, display_name, subtitle, avatar_url, is_approved, eligibility_status"
+          )
           .order("id", { ascending: true })
           .range(from, to)
       ),
@@ -126,12 +134,14 @@ export async function GET() {
       }
     }
 
-    const nominees: AuditNominee[] = devOverride
+    const placeholderNominees: AuditNominee[] = devOverride
       ? fillDevPlaceholderFinalists(
           catList,
-          nomineesRes.data as OfficialNominee[]
+          (nomineesRes.data as OfficialNominee[]).filter(
+            (n) => n.is_approved === true && n.eligibility_status !== "INELIGIBLE"
+          )
         )
-      : nomineesRes.data;
+      : [];
 
     const voterIds = Array.from(
       new Set(ballots.map((b) => b.voter_discord_id).filter(Boolean))
@@ -156,7 +166,15 @@ export async function GET() {
     }
 
     const catById = new Map(catList.map((c) => [c.id, c]));
-    const nomById = new Map(nominees.map((n) => [n.id, n]));
+    const nomById = new Map<string, AuditNominee>();
+    for (const n of nomineesRes.data) {
+      nomById.set(n.id, n);
+    }
+    for (const n of placeholderNominees) {
+      if (!nomById.has(n.id)) {
+        nomById.set(n.id, n);
+      }
+    }
 
     const votesByBallotId = new Map<string, Vote[]>();
     const legacyVotesByUserDate = new Map<string, Vote[]>();

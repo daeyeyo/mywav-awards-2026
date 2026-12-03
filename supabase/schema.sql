@@ -884,6 +884,20 @@ BEGIN
       FROM public.official_nominees n
       WHERE n.is_approved = true
         AND n.eligibility_status = 'ELIGIBLE'
+        AND NOT EXISTS (
+          SELECT 1
+          FROM public.nomination_reviews nr
+          WHERE nr.category_id = n.category_id
+            AND nr.eligibility_status = 'INELIGIBLE'
+            AND (
+              (n.target_discord_id IS NOT NULL AND nr.candidate_key = n.target_discord_id)
+              OR (n.duo_pair_key IS NOT NULL AND nr.candidate_key = n.duo_pair_key)
+              OR (
+                n.nominee_type = 'CUSTOM'
+                AND nr.candidate_key = lower(regexp_replace(btrim(n.display_name), '\s+', ' ', 'g'))
+              )
+            )
+        )
     ) ranked
     WHERE rn <= 5
   )

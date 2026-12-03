@@ -20,7 +20,13 @@ import { formatMytDateTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { VoteAuditBallotEntry, VoteAuditResponse } from "@/types/database";
 
-export function VoteBallotAuditSection() {
+interface VoteBallotAuditSectionProps {
+  refreshNonce?: number;
+}
+
+export function VoteBallotAuditSection({
+  refreshNonce = 0,
+}: VoteBallotAuditSectionProps) {
   const [data, setData] = useState<VoteAuditResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -64,8 +70,8 @@ export function VoteBallotAuditSection() {
   }, []);
 
   useEffect(() => {
-    void loadVoteAudit();
-  }, [loadVoteAudit]);
+    void loadVoteAudit({ silent: refreshNonce > 0 });
+  }, [loadVoteAudit, refreshNonce]);
 
   const handleCopyId = async (value: string) => {
     try {

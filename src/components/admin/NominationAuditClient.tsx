@@ -1,20 +1,29 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Check,
+  CheckCircle2,
   Copy,
+  ExternalLink,
+  Eye,
   ListChecks,
+  Loader2,
   Lock,
   MessageSquare,
   RefreshCw,
+  RotateCcw,
   Search,
   Sparkles,
   Users,
   Vote,
   X,
 } from "lucide-react";
+import { PHASE_META } from "@/lib/constants";
+import { useTicketCheckin } from "@/components/checkin/TicketCheckinProvider";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { VoteBallotAuditSection } from "@/components/admin/VoteBallotAuditSection";
 import { PageReveal } from "@/components/motion/PageReveal";
@@ -24,6 +33,7 @@ import { cn } from "@/lib/utils";
 import type {
   Category,
   CategoryType,
+  EventPhase,
   NominationAuditEntry,
   NominationAuditResponse,
 } from "@/types/database";
@@ -62,11 +72,38 @@ export function NominationAuditClient({
   viewerDiscordId,
   viewerDisplayName,
 }: NominationAuditClientProps) {
+  const router = useRouter();
+  const { refreshWallet } = useTicketCheckin();
+
   const [auditTab, setAuditTab] = useState<AuditSectionTab>("VOTES");
   const [data, setData] = useState<NominationAuditResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [previewState, setPreviewState] = useState<{
+    loaded: boolean;
+    active: boolean;
+    viaEnv: boolean;
+    viaCookie: boolean;
+    realPhase: EventPhase;
+    realVotingLive: boolean;
+  }>({
+    loaded: false,
+    active: false,
+    viaEnv: false,
+    viaCookie: false,
+    realPhase: "PHASE_2_SHORTLISTING",
+    realVotingLive: false,
+  });
+  const [togglingPreview, setTogglingPreview] = useState(false);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [resettingOwnerData, setResettingOwnerData] = useState(false);
+  const [ownerControlBanner, setOwnerControlBanner] = useState<{
+    type: "ok" | "err";
+    text: string;
+  } | null>(null);
+  const [voteAuditRefreshNonce, setVoteAuditRefreshNonce] = useState(0);
 
   const [categoryFilter, setCategoryFilter] = useState<number | "ALL">("ALL");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("ALL");
@@ -106,9 +143,109 @@ export function NominationAuditClient({
     }
   }, []);
 
+  const loadPreviewState = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/audit/preview", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json();
+      setPreviewState({
+        loaded: true,
+        active: Boolean(json.active),
+        viaEnv: Boolean(json.via_env),
+        viaCookie: Boolean(json.via_cookie),
+        realPhase: (json.real_phase as EventPhase) ?? "PHASE_2_SHORTLISTING",
+        realVotingLive: Boolean(json.real_voting_live),
+      });
+    } catch {
+      // Ignore transient preview check errors
+    }
+  }, []);
+
   useEffect(() => {
     void loadAudit();
-  }, [loadAudit]);
+    void loadPreviewState();
+  }, [loadAudit, loadPreviewState]);
+
+  const handleToggleOwnerPreview = async (nextEnabled: boolean) => {
+    setTogglingPreview(true);
+    setOwnerControlBanner(null);
+    try {
+      const res = await fetch("/api/admin/audit/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: nextEnabled }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json) {
+        setOwnerControlBanner({
+          type: "err",
+          text:
+            (json && typeof json.error === "string" && json.error) ||
+            "Failed to toggle Owner Voting Preview.",
+        });
+        return;
+      }
+      setPreviewState((prev) => ({
+        ...prev,
+        loaded: true,
+        active: Boolean(json.active),
+        viaEnv: Boolean(json.via_env),
+        viaCookie: Boolean(json.via_cookie),
+      }));
+      setOwnerControlBanner({
+        type: "ok",
+        text: json.active
+          ? "Owner Voting Preview enabled for your session only. Public users still see the live database phase."
+          : "Owner Voting Preview disabled. Your session now sees the real live phase.",
+      });
+      await refreshWallet();
+      router.refresh();
+    } catch {
+      setOwnerControlBanner({
+        type: "err",
+        text: "Network error while updating Owner Voting Preview.",
+      });
+    } finally {
+      setTogglingPreview(false);
+    }
+  };
+
+  const handleResetOwnerTestData = async () => {
+    setResettingOwnerData(true);
+    setOwnerControlBanner(null);
+    try {
+      const res = await fetch("/api/admin/audit/reset-owner-test-data", {
+        method: "POST",
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json) {
+        setOwnerControlBanner({
+          type: "err",
+          text:
+            (json && typeof json.error === "string" && json.error) ||
+            "Failed to reset owner test data.",
+        });
+        return;
+      }
+
+      const d = json.deleted ?? {};
+      setResetConfirmOpen(false);
+      setOwnerControlBanner({
+        type: "ok",
+        text: `Cleared owner test data for ${viewerDiscordId}: ${d.ballots ?? 0} ballot(s), ${d.votes ?? 0} vote(s), ${d.checkin_claims ?? 0} check-in claim(s), and ${d.wallets ?? 0} wallet(s).`,
+      });
+      setVoteAuditRefreshNonce((n) => n + 1);
+      await refreshWallet();
+      router.refresh();
+    } catch {
+      setOwnerControlBanner({
+        type: "err",
+        text: "Network error while resetting owner test data.",
+      });
+    } finally {
+      setResettingOwnerData(false);
+    }
+  };
 
   const handleCopyId = async (value: string) => {
     try {
@@ -242,6 +379,195 @@ export function NominationAuditClient({
         </div>
       </div>
 
+      {/* Owner Production Preview & Test Controls */}
+      <div className="panel-card rounded-2xl border-indigo-400/30 bg-indigo-500/[0.06] p-4 sm:p-5 space-y-3.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-400/35 bg-indigo-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-indigo-200">
+                <Eye className="h-3 w-3 text-gold-300" />
+                Owner Production Preview &amp; Test Controls
+              </span>
+              <span
+                className={cn(
+                  "rounded-full border px-2.5 py-0.5 text-[10px] font-bold",
+                  previewState.active
+                    ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
+                    : "border-white/[0.1] bg-white/[0.05] text-zinc-400"
+                )}
+              >
+                {previewState.active
+                  ? "Preview ON (Owner Only)"
+                  : "Preview OFF"}
+              </span>
+            </div>
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              Test the Daily Check-in popup, Inbox bell, ticket claiming,{" "}
+              <code className="text-gold-200">/vote</code> 24-category ballot,
+              and 3-page PNG certificates on production while public visitors and
+              other admins still see{" "}
+              <strong className="text-white">
+                {PHASE_META[previewState.realPhase]?.shortLabel ??
+                  "Nomination Review"}
+              </strong>
+              .
+            </p>
+            {previewState.viaEnv && (
+              <p className="text-[11px] font-mono text-indigo-200/90">
+                Enabled via <code>OWNER_VOTING_PREVIEW=true</code> environment
+                variable.
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={togglingPreview || !previewState.loaded || previewState.viaEnv}
+              onClick={() => handleToggleOwnerPreview(!previewState.viaCookie)}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold pressable disabled:opacity-50",
+                previewState.active
+                  ? "border border-indigo-300/45 bg-indigo-500/25 text-white hover:bg-indigo-500/35"
+                  : "btn-gold"
+              )}
+            >
+              {togglingPreview ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Eye className="h-3.5 w-3.5" />
+              )}
+              {previewState.viaEnv
+                ? "Env Preview Active"
+                : previewState.viaCookie
+                  ? "Disable Owner Preview"
+                  : "Enable Owner Voting Preview"}
+            </button>
+
+            {previewState.active && (
+              <Link
+                href="/vote"
+                className="btn-glass inline-flex items-center gap-1.5 rounded-full border-gold-400/35 px-4 py-2 text-xs font-semibold text-gold-200 hover:bg-gold-500/15"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Open /vote
+              </Link>
+            )}
+
+            <button
+              type="button"
+              disabled={resettingOwnerData}
+              onClick={() => setResetConfirmOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/40 bg-rose-500/15 px-4 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 pressable"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset My Owner Test Votes &amp; Tickets
+            </button>
+          </div>
+        </div>
+
+        {ownerControlBanner && (
+          <div
+            className={cn(
+              "flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs",
+              ownerControlBanner.type === "ok"
+                ? "border-emerald-400/35 bg-emerald-500/12 text-emerald-200"
+                : "border-rose-400/35 bg-rose-500/12 text-rose-200"
+            )}
+          >
+            <span className="inline-flex items-center gap-2">
+              {ownerControlBanner.type === "ok" ? (
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+              ) : (
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-300" />
+              )}
+              {ownerControlBanner.text}
+            </span>
+            <button
+              type="button"
+              onClick={() => setOwnerControlBanner(null)}
+              className="text-[11px] underline opacity-80 hover:opacity-100"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Confirmation Dialog for Resetting Only Current Owner's Test Data */}
+      {resetConfirmOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reset-owner-data-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xl p-4"
+          onClick={() => !resettingOwnerData && setResetConfirmOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-rose-400/40 bg-[#0D0D14]/95 p-6 text-white shadow-[0_24px_70px_rgba(0,0,0,0.85)] space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-rose-300">
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  Confirm Owner Test Reset
+                </div>
+                <h2
+                  id="reset-owner-data-title"
+                  className="font-display text-lg font-extrabold text-white"
+                >
+                  Reset Your Test Votes &amp; Tickets?
+                </h2>
+              </div>
+              <button
+                type="button"
+                disabled={resettingOwnerData}
+                onClick={() => setResetConfirmOpen(false)}
+                className="btn-glass rounded-full p-1.5"
+                aria-label="Cancel reset"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              This will delete <strong>ONLY</strong> rows belonging to your
+              Discord ID (<code className="text-gold-300">{viewerDiscordId}</code>
+              ) from <code>votes</code>, <code>daily_ballots</code>,{" "}
+              <code>daily_checkin_claims</code>,{" "}
+              <code>daily_vote_tickets</code>, and{" "}
+              <code>vote_ticket_wallets</code>. Other users&apos; data and all
+              Phase 1 nominations remain untouched.
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={resettingOwnerData}
+                onClick={() => setResetConfirmOpen(false)}
+                className="btn-glass rounded-full px-4 py-2 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={resettingOwnerData}
+                onClick={handleResetOwnerTestData}
+                className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/50 bg-rose-500/25 px-5 py-2 text-xs font-bold text-rose-100 hover:bg-rose-500/35 disabled:opacity-50"
+              >
+                {resettingOwnerData ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RotateCcw className="h-3.5 w-3.5" />
+                )}
+                Confirm Reset My Test Data
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Top-Level Audit Section Tabs */}
       <div className="segmented-track rounded-2xl p-1.5">
         <SegmentedControl
@@ -264,7 +590,7 @@ export function NominationAuditClient({
       </div>
 
       {auditTab === "VOTES" ? (
-        <VoteBallotAuditSection />
+        <VoteBallotAuditSection refreshNonce={voteAuditRefreshNonce} />
       ) : (
         <>
 

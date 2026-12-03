@@ -86,8 +86,7 @@ export async function GET() {
       admin
         .from("vote_ticket_wallets")
         .select("available_tickets, total_earned, total_spent")
-        .order("updated_at", { ascending: true })
-        .order("total_earned", { ascending: false })
+        .order("voter_discord_id", { ascending: true })
         .range(from, to)
     ),
   ]);

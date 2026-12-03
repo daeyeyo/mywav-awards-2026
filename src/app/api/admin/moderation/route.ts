@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import {
+  devGetAllSandboxData,
+  getEffectiveMytDateString,
+  isDevForceVotingPhase,
+} from "@/lib/dev-voting-override";
 import { getCachedCategories } from "@/lib/server-cache";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { chunkArray, fetchAllRows } from "@/lib/supabase/paginate";
@@ -9,7 +14,6 @@ import {
   resolvePredefinedCategoryOption,
   stringSimilarity,
 } from "@/lib/constants";
-import { getMytDateString } from "@/lib/time";
 import type {
   CategoryType,
   EligibilityStatus,
@@ -33,7 +37,8 @@ export async function GET() {
   }
 
   const admin = createAdminSupabaseClient();
-  const todayMyt = getMytDateString(new Date());
+  const devOverride = isDevForceVotingPhase();
+  const todayMyt = getEffectiveMytDateString(new Date());
 
   const [
     catList,
@@ -449,9 +454,23 @@ export async function GET() {
     (b.updated_at || b.created_at).localeCompare(a.updated_at || a.created_at)
   );
 
-  const todayCheckinsCount = missingCheckinTable
+  let totalVotes = voteCount ?? 0;
+  let totalBallots = ballotCount ?? 0;
+  let todayCheckinsCount = missingCheckinTable
     ? (legacyTicketsRes.count ?? 0)
     : (checkinClaimsRes.count ?? 0);
+
+  if (devOverride) {
+    const sandbox = devGetAllSandboxData();
+    totalBallots += sandbox.ballots.length;
+    totalVotes += sandbox.ballots.reduce(
+      (sum, b) => sum + (b.votes?.length ?? 0),
+      0
+    );
+    todayCheckinsCount += sandbox.claims.filter(
+      (c) => c.claim_date_myt === todayMyt
+    ).length;
+  }
 
   return NextResponse.json({
     stats: {
@@ -459,8 +478,8 @@ export async function GET() {
       total_nominations: nomList.length,
       total_optional_notes: optionalNotes.length,
       total_official_nominees: officialList.length,
-      total_votes: voteCount ?? 0,
-      total_ballots: ballotCount ?? 0,
+      total_votes: totalVotes,
+      total_ballots: totalBallots,
       today_tickets_claimed: todayCheckinsCount,
     },
     migration_needed: migrationNeeded,
