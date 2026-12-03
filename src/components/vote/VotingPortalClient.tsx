@@ -26,7 +26,7 @@ import {
   Ticket,
   Vote,
 } from "lucide-react";
-import { TIER_META } from "@/lib/constants";
+import { TIER_META, isSelfNominee } from "@/lib/constants";
 import { DURATIONS, MAC_EASE, prefersReducedMotion } from "@/lib/motion";
 import { formatMytDateTime } from "@/lib/time";
 import { AuthGateCard } from "@/components/AuthGateCard";
@@ -176,6 +176,22 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
     return map;
   }, [nominees]);
 
+  const nomineeById = useMemo(() => {
+    const map = new Map<string, OfficialNominee>();
+    for (const n of nominees) {
+      map.set(n.id, n);
+    }
+    return map;
+  }, [nominees]);
+
+  const catById = useMemo(() => {
+    const map = new Map<number, Category>();
+    for (const c of categories) {
+      map.set(c.id, c);
+    }
+    return map;
+  }, [categories]);
+
   const missingCategories = useMemo(
     () => categories.filter((c) => !picks[c.id]),
     [categories, picks]
@@ -217,9 +233,27 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
     [visibleTiers, categoriesByTier]
   );
 
+  const handleSelfBlocked = useCallback(
+    (categoryId: number, nominee: OfficialNominee) => {
+      const catName = catById.get(categoryId)?.name ?? `Category #${categoryId}`;
+      const isDuo = nominee.nominee_type === "DUO";
+      setErrorMsg(
+        isDuo
+          ? `You cannot vote for a duo that includes yourself in "${catName}" — please vote for another duo.`
+          : `You cannot vote for yourself in "${catName}" — please choose another nominee.`
+      );
+    },
+    [catById]
+  );
+
   const togglePick = useCallback(
     (categoryId: number, nomineeId: string) => {
       if (!isVotingLive) return;
+      const nom = nomineeById.get(nomineeId);
+      if (nom && isSelfNominee(nom, session.discordId)) {
+        handleSelfBlocked(categoryId, nom);
+        return;
+      }
       setErrorMsg(null);
       setPicks((prev) => {
         if (prev[categoryId] === nomineeId) {
@@ -230,7 +264,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
         return { ...prev, [categoryId]: nomineeId };
       });
     },
-    [isVotingLive]
+    [isVotingLive, nomineeById, session.discordId, handleSelfBlocked]
   );
 
   const jumpToCategory = useCallback((categoryId: number) => {
@@ -293,6 +327,16 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
       return;
     }
 
+    for (const [catIdStr, nomId] of Object.entries(picks)) {
+      const catId = Number(catIdStr);
+      const nom = nomineeById.get(nomId);
+      if (nom && isSelfNominee(nom, session.discordId)) {
+        handleSelfBlocked(catId, nom);
+        jumpToCategory(catId);
+        return;
+      }
+    }
+
     setSubmitting(true);
     setErrorMsg(null);
 
@@ -312,6 +356,11 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
         ) {
           setShowMissingBar(true);
           jumpToCategory(json.missing_categories[0].id);
+        } else if (
+          json.code === "SELF_VOTE_FORBIDDEN" &&
+          typeof json.category_id === "number"
+        ) {
+          jumpToCategory(json.category_id);
         }
         return;
       }
@@ -365,8 +414,11 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
       for (const cat of categories) {
         if (!next[cat.id]) {
           const list = nomineesByCategory[cat.id] ?? [];
-          if (list.length > 0) {
-            next[cat.id] = list[0].id;
+          const eligibleChoice = list.find(
+            (n) => !isSelfNominee(n, session.discordId)
+          );
+          if (eligibleChoice) {
+            next[cat.id] = eligibleChoice.id;
           }
         }
       }
@@ -472,7 +524,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                 <li>
                   Receive a downloadable{" "}
                   <strong className="text-zinc-200">
-                    3-page Official Voting Certificate
+                    Official Voting Certificate (PNG)
                   </strong>{" "}
                   immediately after every ballot.
                 </li>
@@ -796,7 +848,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
         </div>
       </div>
 
-      {/* Recent Ballots & 3-Page Voting Certificates Strip */}
+      {/* Recent Ballots & Official Voting Certificates Strip */}
       {recentBallots.length > 0 && (
         <div className="panel-card rounded-2xl p-4 space-y-3">
           <button
@@ -808,12 +860,12 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
               <FileImage className="h-4 w-4 text-gold-300 shrink-0" />
               <div>
                 <div className="text-xs sm:text-sm font-bold text-white">
-                  Your Submitted Ballots &amp; 3-Page Voting Certificates (
+                  Your Submitted Ballots &amp; Official Voting Certificates (
                   {recentBallots.length})
                 </div>
                 <div className="text-[11px] text-zinc-400">
-                  Download high-resolution 3-page PNG certificates for any
-                  completed ballot.
+                  Download high-resolution PNG certificates for any completed
+                  ballot.
                 </div>
               </div>
             </div>
@@ -869,7 +921,7 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                         className="btn-glass inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-semibold text-gold-200 hover:border-gold-400/40"
                       >
                         <FileImage className="h-3.5 w-3.5 text-gold-300" />
-                        Download 3-Page Certificate
+                        Download Voting Certificate
                       </button>
                     </div>
                   ))}
@@ -1123,8 +1175,10 @@ export function VotingPortalClient({ session }: VotingPortalClientProps) {
                                 index={idx}
                                 selected={selectedId === nom.id}
                                 disabled={false}
+                                isSelf={isSelfNominee(nom, session.discordId)}
                                 showPercentage={showPercentages}
                                 onSelect={togglePick}
+                                onSelfBlocked={handleSelfBlocked}
                               />
                             ))}
                           </div>

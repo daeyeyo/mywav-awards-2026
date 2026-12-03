@@ -912,6 +912,21 @@ BEGIN
     RAISE EXCEPTION 'INVALID_NOMINEE' USING ERRCODE = 'check_violation';
   END IF;
 
+  IF EXISTS (
+    SELECT 1
+    FROM jsonb_to_recordset(p_picks) AS x(category_id integer, nominee_id uuid)
+    JOIN public.official_nominees n ON n.id = x.nominee_id
+    WHERE n.target_discord_id = p_voter_discord_id
+       OR n.duo_member_1_id = p_voter_discord_id
+       OR n.duo_member_2_id = p_voter_discord_id
+       OR (
+         n.duo_pair_key IS NOT NULL
+         AND p_voter_discord_id = ANY(string_to_array(n.duo_pair_key, '_'))
+       )
+  ) THEN
+    RAISE EXCEPTION 'SELF_VOTE_FORBIDDEN' USING ERRCODE = 'check_violation';
+  END IF;
+
   UPDATE public.vote_ticket_wallets
   SET available_tickets = available_tickets - 1,
       total_spent = total_spent + 1,

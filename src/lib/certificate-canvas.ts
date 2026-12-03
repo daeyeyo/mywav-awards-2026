@@ -1,13 +1,18 @@
 import { formatMytCertificateDateTime } from "@/lib/time";
 import { resolveAvatarUrl, toCorsSafeImageUrl } from "@/lib/utils";
-import type { CategoryTier } from "@/types/database";
+import type { CategoryTier, CategoryType } from "@/types/database";
 
 export interface CertificateVoteItem {
   sortOrder: number;
   categoryName: string;
   tier: CategoryTier;
+  nomineeType: CategoryType;
   nomineeName: string;
   nomineeSubtitle?: string | null;
+  nomineeAvatarUrl?: string | null;
+  nomineeSecondaryAvatarUrl?: string | null;
+  nomineeDiscordId?: string | null;
+  nomineeSecondaryDiscordId?: string | null;
 }
 
 export interface CertificateBallotInput {
@@ -21,9 +26,8 @@ export interface CertificateBallotInput {
   items: CertificateVoteItem[];
 }
 
-const CANVAS_WIDTH = 1080;
-const CANVAS_HEIGHT = 1520;
-const ITEMS_PER_PAGE = 8;
+const CANVAS_WIDTH = 1500;
+const CANVAS_HEIGHT = 2120;
 
 const TIER_STYLES: Record<
   CategoryTier,
@@ -32,19 +36,19 @@ const TIER_STYLES: Record<
   TIER_1: {
     label: "SPECIAL",
     text: "#E4E4E7",
-    border: "rgba(212, 212, 216, 0.35)",
-    bg: "rgba(212, 212, 216, 0.10)",
+    border: "rgba(212, 212, 216, 0.36)",
+    bg: "rgba(212, 212, 216, 0.11)",
   },
   TIER_2: {
     label: "BONSANG",
     text: "#7DD3FC",
-    border: "rgba(56, 189, 248, 0.40)",
+    border: "rgba(56, 189, 248, 0.42)",
     bg: "rgba(56, 189, 248, 0.12)",
   },
   TIER_3: {
     label: "DAESANG",
     text: "#F5DF96",
-    border: "rgba(212, 175, 55, 0.50)",
+    border: "rgba(212, 175, 55, 0.52)",
     bg: "rgba(212, 175, 55, 0.16)",
   },
 };
@@ -69,6 +73,51 @@ function drawRoundedRect(
   ctx.lineTo(x, y + radius);
   ctx.quadraticCurveTo(x, y, x + radius, y);
   ctx.closePath();
+}
+
+function drawImageCover(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number
+) {
+  const sw = img.naturalWidth || img.width;
+  const sh = img.naturalHeight || img.height;
+  if (!sw || !sh) {
+    ctx.drawImage(img, dx, dy, dw, dh);
+    return;
+  }
+  const srcRatio = sw / sh;
+  const dstRatio = dw / dh;
+  let sx = 0;
+  let sy = 0;
+  let sWidth = sw;
+  let sHeight = sh;
+
+  if (srcRatio > dstRatio) {
+    sWidth = sh * dstRatio;
+    sx = (sw - sWidth) / 2;
+  } else if (srcRatio < dstRatio) {
+    sHeight = sw / dstRatio;
+    sy = (sh - sHeight) / 2;
+  }
+
+  ctx.drawImage(img, sx, sy, sWidth, sHeight, dx, dy, dw, dh);
+}
+
+function getInitials(label: string, fallback = "MW"): string {
+  const words = label
+    .trim()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return fallback;
+  if (words.length === 1) {
+    return words[0].slice(0, 2).toUpperCase();
+  }
+  return `${words[0][0] ?? ""}${words[1][0] ?? ""}`.toUpperCase();
 }
 
 function truncateTextToWidth(
@@ -134,6 +183,47 @@ function loadImageSafe(
   });
 }
 
+function getItemImageUrls(item: CertificateVoteItem): {
+  primaryUrl: string | null;
+  secondaryUrl: string | null;
+} {
+  if (item.nomineeType === "DUO") {
+    const pRaw = resolveAvatarUrl(
+      item.nomineeAvatarUrl,
+      item.nomineeDiscordId,
+      256
+    );
+    const sRaw = resolveAvatarUrl(
+      item.nomineeSecondaryAvatarUrl,
+      item.nomineeSecondaryDiscordId,
+      256
+    );
+    return {
+      primaryUrl: pRaw ? toCorsSafeImageUrl(pRaw) : null,
+      secondaryUrl: sRaw ? toCorsSafeImageUrl(sRaw) : null,
+    };
+  }
+
+  if (item.nomineeType === "MEMBER") {
+    const pRaw = resolveAvatarUrl(
+      item.nomineeAvatarUrl,
+      item.nomineeDiscordId,
+      256
+    );
+    return {
+      primaryUrl: pRaw ? toCorsSafeImageUrl(pRaw) : null,
+      secondaryUrl: null,
+    };
+  }
+
+  // CUSTOM category: load icon/avatar if provided, else use clean tier monogram badge
+  const customRaw = item.nomineeAvatarUrl?.trim();
+  return {
+    primaryUrl: customRaw ? toCorsSafeImageUrl(customRaw) : null,
+    secondaryUrl: null,
+  };
+}
+
 async function loadCertificateAssets(input: CertificateBallotInput) {
   if (typeof document !== "undefined" && document.fonts?.ready) {
     try {
@@ -143,27 +233,107 @@ async function loadCertificateAssets(input: CertificateBallotInput) {
     }
   }
 
-  const rawAvatar = resolveAvatarUrl(
-    input.voterAvatarUrl,
-    input.voterDiscordId,
-    256
+  const voterSafeUrl = toCorsSafeImageUrl(
+    resolveAvatarUrl(input.voterAvatarUrl, input.voterDiscordId, 256)
   );
-  const safeAvatarUrl = toCorsSafeImageUrl(rawAvatar);
 
-  const [crestImg, avatarImg] = await Promise.all([
-    loadImageSafe("/logos/mywav-icon.png"),
-    loadImageSafe(safeAvatarUrl),
-  ]);
+  const uniqueUrls = new Set<string>(["/logos/mywav-icon.png", voterSafeUrl]);
+  for (const item of input.items) {
+    const { primaryUrl, secondaryUrl } = getItemImageUrls(item);
+    if (primaryUrl) uniqueUrls.add(primaryUrl);
+    if (secondaryUrl) uniqueUrls.add(secondaryUrl);
+  }
 
-  return { crestImg, avatarImg };
+  const entries = await Promise.all(
+    Array.from(uniqueUrls).map(async (url) => {
+      const img = await loadImageSafe(url);
+      return [url, img] as const;
+    })
+  );
+
+  const imageMap = new Map<string, HTMLImageElement | null>(entries);
+  return {
+    crestImg: imageMap.get("/logos/mywav-icon.png") ?? null,
+    voterAvatarImg: imageMap.get(voterSafeUrl) ?? null,
+    imageMap,
+  };
 }
 
-function drawCertificatePageWithAssets(
-  input: CertificateBallotInput,
-  pageNumber: 1 | 2 | 3,
-  crestImg: HTMLImageElement | null,
-  avatarImg: HTMLImageElement | null
-): string {
+function drawRoundedIcon(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  radius: number,
+  img: HTMLImageElement | null,
+  fallbackText: string,
+  tierMeta: { text: string; border: string; bg: string }
+) {
+  ctx.save();
+  drawRoundedRect(ctx, x, y, size, size, radius);
+  ctx.clip();
+  if (img) {
+    ctx.fillStyle = "#161622";
+    ctx.fillRect(x, y, size, size);
+    drawImageCover(ctx, img, x, y, size, size);
+  } else {
+    ctx.fillStyle = tierMeta.bg;
+    ctx.fillRect(x, y, size, size);
+    ctx.fillStyle = tierMeta.text;
+    ctx.font = "800 22px 'Plus Jakarta Sans', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(fallbackText, x + size / 2, y + size / 2 + 1);
+  }
+  ctx.restore();
+
+  drawRoundedRect(ctx, x, y, size, size, radius);
+  ctx.strokeStyle = img ? "rgba(212, 175, 55, 0.45)" : tierMeta.border;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
+function drawCircularAvatar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  img: HTMLImageElement | null,
+  fallbackText: string,
+  borderColor: string
+) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.closePath();
+  ctx.clip();
+  if (img) {
+    ctx.fillStyle = "#161622";
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    drawImageCover(ctx, img, cx - r, cy - r, r * 2, r * 2);
+  } else {
+    ctx.fillStyle = "#222233";
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    ctx.fillStyle = "#F5DF96";
+    ctx.font = `800 ${Math.round(r * 0.72)}px 'Plus Jakarta Sans', system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(fallbackText, cx, cy + 1);
+  }
+  ctx.restore();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, r + 1, 0, Math.PI * 2);
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
+export async function renderVotingCertificatePng(
+  input: CertificateBallotInput
+): Promise<string> {
+  const { crestImg, voterAvatarImg, imageMap } = await loadCertificateAssets(input);
+
   const canvas = document.createElement("canvas");
   canvas.width = CANVAS_WIDTH;
   canvas.height = CANVAS_HEIGHT;
@@ -172,25 +342,21 @@ function drawCertificatePageWithAssets(
     throw new Error("2D canvas context unavailable.");
   }
 
-  const sortedItems = [...input.items].sort(
-    (a, b) => a.sortOrder - b.sortOrder
-  );
-  const startIndex = (pageNumber - 1) * ITEMS_PER_PAGE;
-  const pageItems = sortedItems.slice(startIndex, startIndex + ITEMS_PER_PAGE);
-  const rangeStart = startIndex + 1;
-  const rangeEnd = startIndex + ITEMS_PER_PAGE;
+  const sortedItems = [...input.items]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .slice(0, 24);
 
-  // 1. Background Base + Radial Spotlight
+  // 1. Background Base + Gold Radial Spotlight
   ctx.fillStyle = "#09090E";
   ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
   const bgGrad = ctx.createRadialGradient(
     CANVAS_WIDTH / 2,
-    180,
-    40,
+    220,
+    60,
     CANVAS_WIDTH / 2,
     CANVAS_HEIGHT / 2,
-    980
+    1300
   );
   bgGrad.addColorStop(0, "rgba(212, 175, 55, 0.14)");
   bgGrad.addColorStop(0.45, "rgba(20, 20, 32, 0.65)");
@@ -200,151 +366,114 @@ function drawCertificatePageWithAssets(
 
   // Subtle decorative grid dots
   ctx.fillStyle = "rgba(255, 255, 255, 0.025)";
-  for (let gx = 64; gx < CANVAS_WIDTH - 48; gx += 36) {
-    for (let gy = 64; gy < CANVAS_HEIGHT - 48; gy += 36) {
+  for (let gx = 64; gx < CANVAS_WIDTH - 48; gx += 40) {
+    for (let gy = 64; gy < CANVAS_HEIGHT - 48; gy += 40) {
       ctx.fillRect(gx, gy, 1.5, 1.5);
     }
   }
 
-  // 2. Double Gold Certificate Frames
-  drawRoundedRect(ctx, 28, 28, CANVAS_WIDTH - 56, CANVAS_HEIGHT - 56, 36);
-  ctx.strokeStyle = "rgba(212, 175, 55, 0.42)";
-  ctx.lineWidth = 2;
+  // 2. Double Gold Certificate Borders
+  drawRoundedRect(ctx, 28, 28, CANVAS_WIDTH - 56, CANVAS_HEIGHT - 56, 38);
+  ctx.strokeStyle = "rgba(212, 175, 55, 0.45)";
+  ctx.lineWidth = 2.25;
   ctx.stroke();
 
-  drawRoundedRect(ctx, 42, 42, CANVAS_WIDTH - 84, CANVAS_HEIGHT - 84, 28);
+  drawRoundedRect(ctx, 44, 44, CANVAS_WIDTH - 88, CANVAS_HEIGHT - 88, 30);
   ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  // 3. Certificate Header
-  // Crest box
-  drawRoundedRect(ctx, 72, 74, 72, 72, 18);
+  // 3. Certificate Header (y = 70..186)
+  drawRoundedRect(ctx, 76, 72, 82, 82, 20);
   ctx.fillStyle = "rgba(212, 175, 55, 0.12)";
   ctx.fill();
-  ctx.strokeStyle = "rgba(212, 175, 55, 0.48)";
+  ctx.strokeStyle = "rgba(212, 175, 55, 0.5)";
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
   if (crestImg) {
-    ctx.drawImage(crestImg, 84, 86, 48, 48);
+    ctx.drawImage(crestImg, 91, 87, 52, 52);
   } else {
     ctx.fillStyle = "#F5DF96";
-    ctx.font = "800 24px 'Plus Jakarta Sans', system-ui, sans-serif";
+    ctx.font = "800 28px 'Plus Jakarta Sans', system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("MW", 108, 110);
+    ctx.fillText("MW", 117, 113);
   }
 
-  // Header Titles
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = "#E5C358";
-  ctx.font = "700 15px 'Onest', system-ui, sans-serif";
-  ctx.fillText("MALAYSIAN WAV COMMUNITY · OFFICIAL RECORD", 162, 95);
+  ctx.font = "700 16px 'Onest', system-ui, sans-serif";
+  ctx.fillText("MALAYSIAN WAV COMMUNITY · OFFICIAL RECORD", 178, 95);
 
   ctx.fillStyle = "#FFFFFF";
-  ctx.font = "800 32px 'Plus Jakarta Sans', system-ui, sans-serif";
-  ctx.fillText("MYWAV Awards 2026", 162, 132);
+  ctx.font = "800 38px 'Plus Jakarta Sans', system-ui, sans-serif";
+  ctx.fillText("MYWAV Awards 2026", 178, 136);
 
   ctx.fillStyle = "#A1A1AA";
-  ctx.font = "600 15px 'Onest', system-ui, sans-serif";
-  ctx.fillText("Official Voting Certificate", 162, 156);
+  ctx.font = "600 17px 'Onest', system-ui, sans-serif";
+  ctx.fillText("Official Voting Certificate · Complete 24-Category Ballot", 178, 162);
 
-  // Right Header Badges: Official Certificate + Page Scope
-  drawRoundedRect(ctx, 742, 76, 266, 36, 18);
+  // Right Header Pills
+  drawRoundedRect(ctx, 1132, 74, 292, 38, 19);
   ctx.fillStyle = "rgba(212, 175, 55, 0.16)";
   ctx.fill();
-  ctx.strokeStyle = "rgba(212, 175, 55, 0.5)";
+  ctx.strokeStyle = "rgba(212, 175, 55, 0.52)";
   ctx.lineWidth = 1.25;
   ctx.stroke();
-
   ctx.textAlign = "center";
   ctx.fillStyle = "#F5DF96";
-  ctx.font = "700 13px 'Geist Mono', ui-monospace, monospace";
-  ctx.fillText(`PAGE ${pageNumber} OF 3 · CAT ${rangeStart}–${rangeEnd}`, 875, 99);
+  ctx.font = "700 14px 'Geist Mono', ui-monospace, monospace";
+  ctx.fillText("OFFICIAL 24 / 24 BALLOT", 1278, 98);
 
-  drawRoundedRect(ctx, 792, 122, 216, 30, 15);
+  drawRoundedRect(ctx, 1152, 122, 272, 32, 16);
   ctx.fillStyle = "rgba(16, 185, 129, 0.14)";
   ctx.fill();
   ctx.strokeStyle = "rgba(52, 211, 153, 0.42)";
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.fillStyle = "#6EE7B7";
-  ctx.font = "700 12px 'Geist Mono', ui-monospace, monospace";
-  ctx.fillText("VERIFIED 24/24 BALLOT", 900, 141);
+  ctx.font = "700 13px 'Geist Mono', ui-monospace, monospace";
+  ctx.fillText("VERIFIED MALAYSIAN WAV VOTE", 1288, 143);
 
   // Header Divider
   ctx.strokeStyle = "rgba(255, 255, 255, 0.1)";
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(72, 184);
-  ctx.lineTo(CANVAS_WIDTH - 72, 184);
+  ctx.moveTo(76, 184);
+  ctx.lineTo(CANVAS_WIDTH - 76, 184);
   ctx.stroke();
 
-  // 4. Voter & Timestamp Metadata Card
-  drawRoundedRect(ctx, 72, 206, 936, 144, 24);
+  // 4. Voter & Timestamp Metadata Card (y = 206..338)
+  drawRoundedRect(ctx, 76, 206, 1348, 132, 24);
   ctx.fillStyle = "rgba(22, 22, 32, 0.92)";
   ctx.fill();
   ctx.strokeStyle = "rgba(255, 255, 255, 0.11)";
   ctx.lineWidth = 1.25;
   ctx.stroke();
 
-  // Voter Avatar
-  const avCenterX = 142;
-  const avCenterY = 278;
-  const avRadius = 42;
+  const voterAvX = 148;
+  const voterAvY = 272;
+  drawCircularAvatar(
+    ctx,
+    voterAvX,
+    voterAvY,
+    42,
+    voterAvatarImg,
+    getInitials(input.voterDisplayName, "W"),
+    "rgba(212, 175, 55, 0.78)"
+  );
 
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(avCenterX, avCenterY, avRadius, 0, Math.PI * 2);
-  ctx.closePath();
-  ctx.clip();
-  if (avatarImg) {
-    ctx.drawImage(
-      avatarImg,
-      avCenterX - avRadius,
-      avCenterY - avRadius,
-      avRadius * 2,
-      avRadius * 2
-    );
-  } else {
-    ctx.fillStyle = "#272736";
-    ctx.fillRect(
-      avCenterX - avRadius,
-      avCenterY - avRadius,
-      avRadius * 2,
-      avRadius * 2
-    );
-    ctx.fillStyle = "#F5DF96";
-    ctx.font = "800 30px 'Plus Jakarta Sans', system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(
-      (input.voterDisplayName.trim()[0] || "W").toUpperCase(),
-      avCenterX,
-      avCenterY
-    );
-  }
-  ctx.restore();
-
-  ctx.beginPath();
-  ctx.arc(avCenterX, avCenterY, avRadius + 1.5, 0, Math.PI * 2);
-  ctx.strokeStyle = "rgba(212, 175, 55, 0.72)";
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-
-  // Voter Name & Handle
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = "#A1A1AA";
   ctx.font = "700 12px 'Geist Mono', ui-monospace, monospace";
-  ctx.fillText("VOTER IDENTITY", 204, 240);
+  ctx.fillText("VOTER IDENTITY", 214, 236);
 
   ctx.fillStyle = "#FFFFFF";
-  ctx.font = "800 26px 'Plus Jakarta Sans', system-ui, sans-serif";
-  const displayTrunc = truncateTextToWidth(ctx, input.voterDisplayName, 370);
-  ctx.fillText(displayTrunc, 204, 274);
+  ctx.font = "800 28px 'Plus Jakarta Sans', system-ui, sans-serif";
+  ctx.fillText(truncateTextToWidth(ctx, input.voterDisplayName, 600), 214, 271);
 
   const handleText = input.voterUsername
     ? `@${input.voterUsername}`
@@ -353,64 +482,86 @@ function drawCertificatePageWithAssets(
       : "Verified Malaysian WAV Member";
   ctx.fillStyle = "#D4D4D8";
   ctx.font = "500 16px 'Onest', system-ui, sans-serif";
-  ctx.fillText(truncateTextToWidth(ctx, handleText, 370), 204, 302);
+  ctx.fillText(truncateTextToWidth(ctx, handleText, 600), 214, 297);
 
   ctx.fillStyle = "#71717A";
   ctx.font = "600 12px 'Geist Mono', ui-monospace, monospace";
   ctx.fillText(
-    `BALLOT #${input.ballotNumber ?? 1} · 1 TICKET REDEEMED`,
-    204,
-    328
+    `BALLOT #${input.ballotNumber ?? 1} · 1 VOTE TICKET REDEEMED`,
+    214,
+    322
   );
 
   // Vertical Separator inside Metadata Card
   ctx.strokeStyle = "rgba(255, 255, 255, 0.09)";
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(602, 226);
-  ctx.lineTo(602, 330);
+  ctx.moveTo(860, 224);
+  ctx.lineTo(860, 320);
   ctx.stroke();
 
   // Right Column: Timestamp (MYT) & Certificate ID
   ctx.fillStyle = "#A1A1AA";
   ctx.font = "700 12px 'Geist Mono', ui-monospace, monospace";
-  ctx.fillText("DATE & TIME OF VOTING (MYT)", 628, 240);
+  ctx.fillText("DATE & TIME OF VOTING (MYT)", 892, 236);
 
   ctx.fillStyle = "#FFFFFF";
-  ctx.font = "700 19px 'Onest', system-ui, sans-serif";
-  ctx.fillText(formatMytCertificateDateTime(input.votedAtIso), 628, 268);
+  ctx.font = "700 21px 'Onest', system-ui, sans-serif";
+  ctx.fillText(formatMytCertificateDateTime(input.votedAtIso), 892, 266);
 
   ctx.fillStyle = "#A1A1AA";
   ctx.font = "700 12px 'Geist Mono', ui-monospace, monospace";
-  ctx.fillText("CERTIFICATE / BALLOT ID", 628, 299);
+  ctx.fillText("CERTIFICATE / BALLOT ID", 892, 296);
 
   ctx.fillStyle = "#F5DF96";
-  ctx.font = "700 17px 'Geist Mono', ui-monospace, monospace";
-  ctx.fillText(truncateTextToWidth(ctx, input.receiptCode, 356), 628, 326);
+  ctx.font = "700 18px 'Geist Mono', ui-monospace, monospace";
+  ctx.fillText(truncateTextToWidth(ctx, input.receiptCode, 500), 892, 323);
 
-  // 5. Section Label
+  // 5. Section Header & Tier Legend (y = 374)
+  ctx.textAlign = "left";
   ctx.fillStyle = "#E5C358";
-  ctx.font = "700 13px 'Geist Mono', ui-monospace, monospace";
-  ctx.fillText(
-    `CAST SELECTIONS · CATEGORIES ${rangeStart} TO ${rangeEnd} (8 OF 24)`,
-    74,
-    384
-  );
+  ctx.font = "700 14px 'Geist Mono', ui-monospace, monospace";
+  ctx.fillText("OFFICIAL SELECTIONS · ALL 24 CATEGORIES", 78, 374);
 
-  // 6. 8 Category Vote Cards
-  const listStartY = 402;
-  const rowHeight = 110;
+  const legendItems: Array<{ label: string; color: string }> = [
+    { label: "SPECIAL", color: "#E4E4E7" },
+    { label: "BONSANG", color: "#7DD3FC" },
+    { label: "DAESANG", color: "#F5DF96" },
+  ];
+  let lx = CANVAS_WIDTH - 78;
+  ctx.font = "700 12px 'Geist Mono', ui-monospace, monospace";
+  for (let i = legendItems.length - 1; i >= 0; i--) {
+    const leg = legendItems[i];
+    const w = ctx.measureText(leg.label).width;
+    ctx.textAlign = "right";
+    ctx.fillStyle = leg.color;
+    ctx.fillText(leg.label, lx, 374);
+    ctx.beginPath();
+    ctx.arc(lx - w - 10, 369, 4, 0, Math.PI * 2);
+    ctx.fill();
+    lx -= w + 34;
+  }
+
+  // 6. 2-Column × 12-Row Category Cards Grid (y = 392..1964)
+  const gridStartY = 392;
+  const colPositions = [76, 760];
+  const cardWidth = 664;
+  const cardHeight = 120;
   const rowGap = 12;
 
-  for (let i = 0; i < ITEMS_PER_PAGE; i++) {
-    const rowY = listStartY + i * (rowHeight + rowGap);
-    const item = pageItems[i];
+  for (let i = 0; i < 24; i++) {
+    const col = i < 12 ? 0 : 1;
+    const row = i % 12;
+    const cardX = colPositions[col];
+    const cardY = gridStartY + row * (cardHeight + rowGap);
+    const item = sortedItems[i];
 
-    drawRoundedRect(ctx, 72, rowY, 936, rowHeight, 18);
-    ctx.fillStyle = i % 2 === 0 ? "rgba(20, 20, 29, 0.94)" : "rgba(17, 17, 25, 0.94)";
+    drawRoundedRect(ctx, cardX, cardY, cardWidth, cardHeight, 18);
+    ctx.fillStyle =
+      row % 2 === 0 ? "rgba(20, 20, 29, 0.94)" : "rgba(17, 17, 25, 0.94)";
     ctx.fill();
     ctx.strokeStyle = item
-      ? "rgba(212, 175, 55, 0.22)"
+      ? "rgba(212, 175, 55, 0.24)"
       : "rgba(255, 255, 255, 0.06)";
     ctx.lineWidth = 1;
     ctx.stroke();
@@ -418,9 +569,62 @@ function drawCertificatePageWithAssets(
     if (!item) continue;
 
     const tierMeta = TIER_STYLES[item.tier] ?? TIER_STYLES.TIER_1;
+    const { primaryUrl, secondaryUrl } = getItemImageUrls(item);
+    const primaryImg = primaryUrl ? (imageMap.get(primaryUrl) ?? null) : null;
+    const secondaryImg = secondaryUrl
+      ? (imageMap.get(secondaryUrl) ?? null)
+      : null;
 
-    // Serial pill (#01..#24)
-    drawRoundedRect(ctx, 94, rowY + 20, 52, 26, 13);
+    // Left Nominee Icon / Avatar Area (76px wide visual zone)
+    const iconBoxX = cardX + 16;
+    const iconBoxY = cardY + 24;
+    const iconSize = 72;
+
+    if (item.nomineeType === "DUO") {
+      // Overlapping dual circular avatars
+      drawCircularAvatar(
+        ctx,
+        iconBoxX + 24,
+        cardY + 56,
+        24,
+        primaryImg,
+        getInitials(item.nomineeName.split("×")[0] ?? item.nomineeName, "A"),
+        "rgba(212, 175, 55, 0.55)"
+      );
+      // Cutout dark halo behind second avatar
+      ctx.beginPath();
+      ctx.arc(iconBoxX + 52, cardY + 66, 26, 0, Math.PI * 2);
+      ctx.fillStyle = "#12121A";
+      ctx.fill();
+      drawCircularAvatar(
+        ctx,
+        iconBoxX + 52,
+        cardY + 66,
+        24,
+        secondaryImg,
+        getInitials(item.nomineeName.split("×")[1] ?? item.nomineeName, "B"),
+        "rgba(212, 175, 55, 0.72)"
+      );
+    } else {
+      const fallback = getInitials(item.nomineeName, "MW");
+      drawRoundedIcon(
+        ctx,
+        iconBoxX,
+        iconBoxY,
+        iconSize,
+        18,
+        primaryImg,
+        fallback,
+        tierMeta
+      );
+    }
+
+    const textX = cardX + 106;
+    const textRight = cardX + cardWidth - 18;
+    const textMaxWidth = textRight - textX;
+
+    // Top Meta Row: #XX serial pill + tier pill + right VOTED badge
+    drawRoundedRect(ctx, textX, cardY + 14, 46, 22, 11);
     ctx.fillStyle = "rgba(212, 175, 55, 0.16)";
     ctx.fill();
     ctx.strokeStyle = "rgba(212, 175, 55, 0.42)";
@@ -428,88 +632,70 @@ function drawCertificatePageWithAssets(
     ctx.stroke();
 
     ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#F5DF96";
-    ctx.font = "700 13px 'Geist Mono', ui-monospace, monospace";
+    ctx.font = "700 12px 'Geist Mono', ui-monospace, monospace";
     ctx.fillText(
       `#${String(item.sortOrder).padStart(2, "0")}`,
-      120,
-      rowY + 38
+      textX + 23,
+      cardY + 29
     );
 
-    // Tier pill
-    drawRoundedRect(ctx, 156, rowY + 20, 92, 26, 13);
+    drawRoundedRect(ctx, textX + 54, cardY + 14, 82, 22, 11);
     ctx.fillStyle = tierMeta.bg;
     ctx.fill();
     ctx.strokeStyle = tierMeta.border;
     ctx.stroke();
-
     ctx.fillStyle = tierMeta.text;
     ctx.font = "700 11px 'Geist Mono', ui-monospace, monospace";
-    ctx.fillText(tierMeta.label, 202, rowY + 37);
+    ctx.fillText(tierMeta.label, textX + 95, cardY + 29);
 
-    // Category Name (Left side)
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = "700 20px 'Plus Jakarta Sans', system-ui, sans-serif";
-    ctx.fillText(
-      truncateTextToWidth(ctx, item.categoryName, 445),
-      94,
-      rowY + 82
-    );
-
-    // Subtle divider between Category & Voted Finalist
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.07)";
-    ctx.beginPath();
-    ctx.moveTo(558, rowY + 22);
-    ctx.lineTo(558, rowY + rowHeight - 22);
-    ctx.stroke();
-
-    // Voted Finalist (Right side)
     ctx.textAlign = "right";
     ctx.fillStyle = "#6EE7B7";
     ctx.font = "700 11px 'Geist Mono', ui-monospace, monospace";
-    ctx.fillText("✓ VOTED FINALIST", 984, rowY + 35);
+    ctx.fillText("✓ VOTED", textRight, cardY + 29);
 
-    ctx.fillStyle = "#F5DF96";
-    ctx.font = "800 22px 'Plus Jakarta Sans', system-ui, sans-serif";
+    // Category Name
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#D4D4D8";
+    ctx.font = "600 17px 'Onest', system-ui, sans-serif";
     ctx.fillText(
-      truncateTextToWidth(ctx, item.nomineeName, 408),
-      984,
-      rowY + 69
+      truncateTextToWidth(ctx, item.categoryName, textMaxWidth),
+      textX,
+      cardY + 64
     );
 
-    if (item.nomineeSubtitle) {
-      ctx.fillStyle = "#A1A1AA";
-      ctx.font = "500 14px 'Onest', system-ui, sans-serif";
-      ctx.fillText(
-        truncateTextToWidth(ctx, item.nomineeSubtitle, 408),
-        984,
-        rowY + 93
-      );
-    }
+    // Voted Nominee Name
+    ctx.fillStyle = "#F5DF96";
+    ctx.font = "800 21px 'Plus Jakarta Sans', system-ui, sans-serif";
+    ctx.fillText(
+      truncateTextToWidth(ctx, item.nomineeName, textMaxWidth),
+      textX,
+      cardY + 96
+    );
   }
 
-  // 7. Certificate Footer
+  // 7. Certificate Footer (y = 1994..2088)
   ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
   ctx.lineWidth = 1;
   ctx.setLineDash([6, 6]);
   ctx.beginPath();
-  ctx.moveTo(72, 1388);
-  ctx.lineTo(CANVAS_WIDTH - 72, 1388);
+  ctx.moveTo(76, 1992);
+  ctx.lineTo(CANVAS_WIDTH - 76, 1992);
   ctx.stroke();
   ctx.setLineDash([]);
 
   ctx.textAlign = "left";
   ctx.fillStyle = "#D4D4D8";
-  ctx.font = "600 15px 'Onest', system-ui, sans-serif";
+  ctx.font = "600 16px 'Onest', system-ui, sans-serif";
   ctx.fillText(
     "Malaysian WAV Community · MYWAV Awards 2026 Official Voting Certificate",
-    72,
-    1422
+    76,
+    2028
   );
 
-  // Page Indicator Pill on Right
-  drawRoundedRect(ctx, 880, 1399, 128, 32, 16);
+  // Right Verified 24/24 Pill
+  drawRoundedRect(ctx, CANVAS_WIDTH - 246, 2004, 170, 32, 16);
   ctx.fillStyle = "rgba(212, 175, 55, 0.16)";
   ctx.fill();
   ctx.strokeStyle = "rgba(212, 175, 55, 0.48)";
@@ -518,34 +704,16 @@ function drawCertificatePageWithAssets(
 
   ctx.textAlign = "center";
   ctx.fillStyle = "#F5DF96";
-  ctx.font = "700 14px 'Geist Mono', ui-monospace, monospace";
-  ctx.fillText(`Page ${pageNumber} / 3`, 944, 1420);
+  ctx.font = "700 13px 'Geist Mono', ui-monospace, monospace";
+  ctx.fillText("24 / 24 VERIFIED", CANVAS_WIDTH - 161, 2025);
 
   // Subtle Footer Credit
   ctx.textAlign = "center";
   ctx.fillStyle = "#71717A";
-  ctx.font = "500 13px 'Onest', system-ui, sans-serif";
-  ctx.fillText("Developed by daeyeyo (@tonebit)", CANVAS_WIDTH / 2, 1464);
+  ctx.font = "500 14px 'Onest', system-ui, sans-serif";
+  ctx.fillText("Developed by daeyeyo (@tonebit)", CANVAS_WIDTH / 2, 2066);
 
   return canvas.toDataURL("image/png");
-}
-
-export async function renderCertificatePagePng(
-  input: CertificateBallotInput,
-  pageNumber: 1 | 2 | 3
-): Promise<string> {
-  const { crestImg, avatarImg } = await loadCertificateAssets(input);
-  return drawCertificatePageWithAssets(input, pageNumber, crestImg, avatarImg);
-}
-
-export async function renderAllCertificatePages(
-  input: CertificateBallotInput
-): Promise<[string, string, string]> {
-  const { crestImg, avatarImg } = await loadCertificateAssets(input);
-  const p1 = drawCertificatePageWithAssets(input, 1, crestImg, avatarImg);
-  const p2 = drawCertificatePageWithAssets(input, 2, crestImg, avatarImg);
-  const p3 = drawCertificatePageWithAssets(input, 3, crestImg, avatarImg);
-  return [p1, p2, p3];
 }
 
 export function triggerPngDownload(dataUrl: string, filename: string): void {

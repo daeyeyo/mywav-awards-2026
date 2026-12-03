@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
-import { PHASE_META } from "@/lib/constants";
+import { PHASE_META, isSelfNominee } from "@/lib/constants";
 import {
   applyVotingPhaseOverride,
   devGetRecentBallots,
@@ -381,6 +381,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const catById = new Map(categories.map((c) => [c.id, c]));
   const approvedTop5Map = new Map<string, OfficialNominee>();
   for (const n of approvedTop5) {
     approvedTop5Map.set(n.id, n);
@@ -393,6 +394,22 @@ export async function POST(request: NextRequest) {
         {
           error: `Selected nominee is not among the admin-approved Top 5 finalists for category #${entry.category_id}.`,
           code: "INVALID_NOMINEE",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (isSelfNominee(nom, session.discordId)) {
+      const catName =
+        catById.get(entry.category_id)?.name ?? `Category #${entry.category_id}`;
+      const isDuo = nom.nominee_type === "DUO";
+      return NextResponse.json(
+        {
+          error: isDuo
+            ? `You cannot vote for a duo that includes yourself in "${catName}". Please choose another duo.`
+            : `You cannot vote for yourself in "${catName}". Please choose another nominee.`,
+          code: "SELF_VOTE_FORBIDDEN",
+          category_id: entry.category_id,
         },
         { status: 400 }
       );
@@ -595,6 +612,16 @@ export async function POST(request: NextRequest) {
           error:
             "One or more selected finalists are not currently eligible Top 5 finalists.",
           code: "INVALID_NOMINEE",
+        },
+        { status: 400 }
+      );
+    }
+    if (rpcErr.message.includes("SELF_VOTE_FORBIDDEN")) {
+      return NextResponse.json(
+        {
+          error:
+            "You cannot vote for yourself or a duo that includes yourself. Please choose another nominee.",
+          code: "SELF_VOTE_FORBIDDEN",
         },
         { status: 400 }
       );

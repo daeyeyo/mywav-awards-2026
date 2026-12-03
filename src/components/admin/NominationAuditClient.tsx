@@ -404,7 +404,7 @@ export function NominationAuditClient({
             <p className="text-xs text-zinc-300 leading-relaxed">
               Test the Daily Check-in popup, Inbox bell, ticket claiming,{" "}
               <code className="text-gold-200">/vote</code> 24-category ballot,
-              and 3-page PNG certificates on production while public visitors and
+              and single-page PNG voting certificates on production while public visitors and
               other admins still see{" "}
               <strong className="text-white">
                 {PHASE_META[previewState.realPhase]?.shortLabel ??

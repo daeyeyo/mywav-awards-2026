@@ -2,7 +2,7 @@
 
 import { memo } from "react";
 import { motion } from "framer-motion";
-import { Check, Crown, Sparkles } from "lucide-react";
+import { Check, Crown, Ban, Sparkles } from "lucide-react";
 import { DURATIONS, MAC_EASE } from "@/lib/motion";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { cn } from "@/lib/utils";
@@ -14,8 +14,10 @@ interface FinalistCardProps {
   index: number;
   selected: boolean;
   disabled?: boolean;
+  isSelf?: boolean;
   showPercentage: boolean;
   onSelect: (categoryId: number, nomineeId: string) => void;
+  onSelfBlocked?: (categoryId: number, nominee: OfficialNominee) => void;
 }
 
 export const FinalistCard = memo(function FinalistCard({
@@ -24,27 +26,39 @@ export const FinalistCard = memo(function FinalistCard({
   index,
   selected,
   disabled = false,
+  isSelf = false,
   showPercentage,
   onSelect,
+  onSelfBlocked,
 }: FinalistCardProps) {
   const isDuo = nominee.nominee_type === "DUO";
   const primaryId = nominee.target_discord_id ?? nominee.duo_member_1_id;
+  const blocked = disabled || isSelf;
 
   return (
     <button
       type="button"
       disabled={disabled}
-      onClick={() => onSelect(categoryId, nominee.id)}
+      aria-disabled={blocked}
+      onClick={() => {
+        if (isSelf) {
+          onSelfBlocked?.(categoryId, nominee);
+          return;
+        }
+        onSelect(categoryId, nominee.id);
+      }}
       className={cn(
         "group relative flex flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left transition-[transform,opacity,background-color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-ring",
-        !disabled && "hover:-translate-y-0.5 active:scale-[0.97]",
-        selected
-          ? "border-gold-400/75 bg-gradient-to-b from-gold-500/[0.12] to-white/[0.03] ring-1 ring-gold-400/35 shadow-[inset_0_1px_0_rgba(245,223,150,0.22),0_10px_28px_rgba(212,175,55,0.16)]"
-          : "border-white/[0.08] bg-white/[0.03] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:border-white/20 hover:bg-white/[0.055]",
-        disabled && !selected && "opacity-70 cursor-default"
+        !blocked && "hover:-translate-y-0.5 active:scale-[0.97]",
+        isSelf
+          ? "border-rose-400/35 bg-rose-500/[0.04] opacity-80 cursor-not-allowed"
+          : selected
+            ? "border-gold-400/75 bg-gradient-to-b from-gold-500/[0.12] to-white/[0.03] ring-1 ring-gold-400/35 shadow-[inset_0_1px_0_rgba(245,223,150,0.22),0_10px_28px_rgba(212,175,55,0.16)]"
+            : "border-white/[0.08] bg-white/[0.03] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:border-white/20 hover:bg-white/[0.055]",
+        disabled && !selected && !isSelf && "opacity-70 cursor-default"
       )}
     >
-      {selected && (
+      {selected && !isSelf && (
         <div className="pointer-events-none absolute inset-0 holo-sheen opacity-60" />
       )}
 
@@ -53,7 +67,12 @@ export const FinalistCard = memo(function FinalistCard({
         <span className="font-mono text-[10px] font-bold tabular-nums tracking-[0.16em] text-zinc-400">
           FINALIST #{String(index + 1).padStart(2, "0")}
         </span>
-        {selected ? (
+        {isSelf ? (
+          <span className="inline-flex items-center gap-1 rounded-full border border-rose-400/40 bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-rose-200">
+            <Ban className="h-3 w-3" />
+            Cannot Self-Vote
+          </span>
+        ) : selected ? (
           <motion.span
             initial={{ scale: 0.88, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
@@ -73,7 +92,7 @@ export const FinalistCard = memo(function FinalistCard({
       {/* High-Res Avatar & Identity */}
       <div className="relative z-10 flex flex-col items-center text-center py-4 space-y-3">
         {isDuo && (nominee.secondary_avatar_url || nominee.duo_member_2_id) ? (
-          <div className="flex items-center -space-x-3">
+          <div className={cn("flex items-center -space-x-3", isSelf && "opacity-65 grayscale")}>
             <MemberAvatar
               src={nominee.avatar_url}
               discordId={primaryId}
@@ -81,7 +100,7 @@ export const FinalistCard = memo(function FinalistCard({
               size={512}
               className={cn(
                 "h-16 w-16 rounded-2xl border-2 transition-colors duration-150",
-                selected ? "border-gold-300" : "border-white/15"
+                selected && !isSelf ? "border-gold-300" : "border-white/15"
               )}
             />
             <MemberAvatar
@@ -91,7 +110,7 @@ export const FinalistCard = memo(function FinalistCard({
               size={512}
               className={cn(
                 "h-16 w-16 rounded-2xl border-2 transition-colors duration-150",
-                selected ? "border-gold-300" : "border-white/15"
+                selected && !isSelf ? "border-gold-300" : "border-white/15"
               )}
             />
           </div>
@@ -104,12 +123,14 @@ export const FinalistCard = memo(function FinalistCard({
               size={512}
               className={cn(
                 "h-20 w-20 rounded-2xl border-2 transition-colors duration-150",
-                selected
-                  ? "border-gold-300 shadow-[0_0_20px_rgba(212,175,55,0.35)]"
-                  : "border-white/15"
+                isSelf
+                  ? "border-rose-400/35 opacity-65 grayscale"
+                  : selected
+                    ? "border-gold-300 shadow-[0_0_20px_rgba(212,175,55,0.35)]"
+                    : "border-white/15"
               )}
             />
-            {selected && (
+            {selected && !isSelf && (
               <motion.div
                 initial={{ scale: 0.75, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
@@ -131,11 +152,17 @@ export const FinalistCard = memo(function FinalistCard({
           )}
         </div>
 
-        {nominee.campaign_quote && (
+        {isSelf ? (
+          <p className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-medium text-rose-200 w-full leading-snug">
+            {isDuo
+              ? "Includes you — please vote for another duo"
+              : "You cannot vote for yourself — please choose another nominee"}
+          </p>
+        ) : nominee.campaign_quote ? (
           <p className="line-clamp-2 text-[11px] italic text-gold-200/90 bg-white/[0.03] rounded-xl px-2.5 py-1.5 border border-white/[0.06] w-full">
             &ldquo;{nominee.campaign_quote}&rdquo;
           </p>
-        )}
+        ) : null}
       </div>
 
       {/* Optional Phase 2 Voting Live Share Bar */}

@@ -78,6 +78,38 @@ export function getMaxNominationsForCategory(type: CategoryType): number {
   return MAX_NOMINATIONS_BY_TYPE[type] ?? 3;
 }
 
+/**
+ * Returns true if the nominee represents the currently authenticated voter
+ * (either directly in a MEMBER category or as either member of a DUO pair).
+ */
+export function isSelfNominee(
+  nominee: {
+    nominee_type?: CategoryType;
+    target_discord_id?: string | null;
+    duo_member_1_id?: string | null;
+    duo_member_2_id?: string | null;
+    duo_pair_key?: string | null;
+  },
+  voterDiscordId: string | null | undefined
+): boolean {
+  const voterId = voterDiscordId?.trim();
+  if (!voterId) return false;
+
+  if (nominee.target_discord_id?.trim() === voterId) return true;
+  if (nominee.duo_member_1_id?.trim() === voterId) return true;
+  if (nominee.duo_member_2_id?.trim() === voterId) return true;
+
+  if (nominee.duo_pair_key) {
+    const parts = nominee.duo_pair_key
+      .split("_")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (parts.includes(voterId)) return true;
+  }
+
+  return false;
+}
+
 export const PHASE_META: Record<
   EventPhase,
   {
