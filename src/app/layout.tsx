@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Geist_Mono, Onest, Plus_Jakarta_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { StarlightBackground } from "@/components/StarlightBackground";
 import { Header } from "@/components/Header";
@@ -20,23 +20,26 @@ import {
 import { getEffectivePhase, isVotingLive } from "@/lib/time";
 import type { SiteSettings } from "@/types/database";
 
-const onest = Onest({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+const onest = localFont({
+  src: "./fonts/onest-latin-wght.woff2",
+  weight: "400 700",
+  style: "normal",
   variable: "--font-sans",
   display: "swap",
 });
 
-const plusJakartaSans = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["500", "600", "700", "800"],
+const plusJakartaSans = localFont({
+  src: "./fonts/plus-jakarta-sans-latin-wght.woff2",
+  weight: "500 800",
+  style: "normal",
   variable: "--font-display",
   display: "swap",
 });
 
-const geistMono = Geist_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+const geistMono = localFont({
+  src: "./fonts/geist-mono-latin-wght.woff2",
+  weight: "400 700",
+  style: "normal",
   variable: "--font-mono",
   display: "swap",
 });
