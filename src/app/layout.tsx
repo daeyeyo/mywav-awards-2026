@@ -7,6 +7,7 @@ import { Footer } from "@/components/Footer";
 import { MotionProvider } from "@/components/motion/MotionProvider";
 import { TicketCheckinProvider } from "@/components/checkin/TicketCheckinProvider";
 import { getSessionContext } from "@/lib/auth";
+import { isSpeechHost } from "@/lib/speech-store";
 import {
   createServerSupabaseClient,
   hasSupabaseEnv,
@@ -108,6 +109,7 @@ export default async function RootLayout({
 
   const effectivePhase = getEffectivePhase(settings);
   const votingLive = isVotingLive(settings);
+  const canAccessSpeechDesk = isSpeechHost(session);
   const ownerPreviewBanner = ownerPreview.active && !realVotingLive;
   const realPhaseLabel =
     PHASE_META[realPhase]?.shortLabel ?? "Nomination Review";
@@ -126,6 +128,7 @@ export default async function RootLayout({
                 settings={settings}
                 effectivePhase={effectivePhase}
                 session={session}
+                canAccessSpeechDesk={canAccessSpeechDesk}
                 ownerPreviewActive={ownerPreviewBanner}
                 ownerPreviewViaEnv={ownerPreview.viaEnv}
                 realPhaseLabel={realPhaseLabel}

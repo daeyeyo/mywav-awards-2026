@@ -1,10 +1,17 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { isAuditOwnerDiscordId } from "@/lib/auth";
+import { CATEGORIES_SEED } from "@/lib/categories-seed";
+import { getCachedCategories } from "@/lib/server-cache";
 import {
   createAdminSupabaseClient,
   hasSupabaseAdminEnv,
 } from "@/lib/supabase/admin";
+import {
+  createServerSupabaseClient,
+  hasSupabaseEnv,
+} from "@/lib/supabase/server";
 import type {
+  SpeechCategoryOption,
   SpeechSessionHostState,
   SpeechSessionPublicState,
 } from "@/lib/speech-protocol";
@@ -13,9 +20,9 @@ import type { SessionContextData } from "@/types/database";
 const TOKEN_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
 const MAX_LABEL_LENGTH = 160;
 
-interface SpeechStageRow {
+interface SpeechSessionRow {
   id: number;
-  room_id: string;
+  room_id: string | null;
   active_category: string | null;
   winner_name: string | null;
   is_locked: boolean | null;
@@ -38,6 +45,8 @@ export interface SpeechSessionPatch {
   winnerName?: string;
   isLocked?: boolean;
   clearScreen?: boolean;
+  generateInvite?: boolean;
+  revokeInvite?: boolean;
   rotateToken?: boolean;
   resetLabels?: boolean;
 }
@@ -78,7 +87,7 @@ function clampLabel(value: string): string {
 function getMemoryStore(): MemorySpeechSession {
   if (!globalForSpeech.__mywavSpeechSession) {
     globalForSpeech.__mywavSpeechSession = {
-      roomToken: generateRoomToken(),
+      roomToken: "",
       activeCategory: "",
       winnerName: "",
       isLocked: false,
@@ -89,7 +98,9 @@ function getMemoryStore(): MemorySpeechSession {
   return globalForSpeech.__mywavSpeechSession;
 }
 
-function toHostStateFromMemory(mem: MemorySpeechSession): SpeechSessionHostState {
+function toHostStateFromMemory(
+  mem: MemorySpeechSession
+): SpeechSessionHostState {
   return {
     roomToken: mem.roomToken,
     activeCategory: mem.activeCategory,
@@ -101,9 +112,9 @@ function toHostStateFromMemory(mem: MemorySpeechSession): SpeechSessionHostState
   };
 }
 
-function toHostStateFromRow(row: SpeechStageRow): SpeechSessionHostState {
+function toHostStateFromRow(row: SpeechSessionRow): SpeechSessionHostState {
   return {
-    roomToken: row.room_id,
+    roomToken: row.room_id ?? "",
     activeCategory: row.active_category ?? "",
     winnerName: row.winner_name ?? "",
     isLocked: Boolean(row.is_locked),
@@ -125,7 +136,9 @@ export function toPublicSpeechState(
   };
 }
 
-function isMissingTableError(error: { code?: string; message?: string } | null): boolean {
+function isMissingTableError(
+  error: { code?: string; message?: string } | null
+): boolean {
   if (!error) return false;
   if (error.code === "42P01" || error.code === "PGRST205") return true;
   const msg = (error.message ?? "").toLowerCase();
@@ -155,8 +168,9 @@ export async function getSpeechSession(): Promise<SpeechSessionHostState> {
       return toHostStateFromMemory(getMemoryStore());
     }
 
-    if (data && (data as SpeechStageRow).room_id) {
-      const hostState = toHostStateFromRow(data as SpeechStageRow);
+    // Preserve empty room_id ("") as a valid Closed / Revoked state
+    if (data !== null) {
+      const hostState = toHostStateFromRow(data as SpeechSessionRow);
       globalForSpeech.__mywavSpeechSession = {
         roomToken: hostState.roomToken,
         activeCategory: hostState.activeCategory,
@@ -168,15 +182,14 @@ export async function getSpeechSession(): Promise<SpeechSessionHostState> {
       return hostState;
     }
 
-    // Table exists but singleton row is missing — seed it now.
-    const freshToken = getMemoryStore().roomToken || generateRoomToken();
+    // Table exists but singleton row is missing — seed closed state
     const now = new Date().toISOString();
     const { data: created, error: insertError } = await admin
       .from("speech_stage_session")
       .upsert(
         {
           id: 1,
-          room_id: freshToken,
+          room_id: "",
           active_category: "",
           winner_name: "",
           is_locked: false,
@@ -192,7 +205,7 @@ export async function getSpeechSession(): Promise<SpeechSessionHostState> {
       return toHostStateFromMemory(getMemoryStore());
     }
 
-    return toHostStateFromRow(created as SpeechStageRow);
+    return toHostStateFromRow(created as SpeechSessionRow);
   } catch {
     return toHostStateFromMemory(getMemoryStore());
   }
@@ -227,11 +240,19 @@ export async function updateSpeechSession(
     nextClearSignal += 1;
   }
 
-  if (patch.rotateToken) {
+  if (patch.generateInvite || patch.rotateToken) {
     nextRoomToken = generateRoomToken();
     nextClearSignal += 1;
     nextLocked = false;
     if (patch.resetLabels) {
+      nextCategory = "";
+      nextWinnerName = "";
+    }
+  } else if (patch.revokeInvite) {
+    nextRoomToken = "";
+    nextClearSignal += 1;
+    nextLocked = false;
+    if (patch.resetLabels !== false) {
       nextCategory = "";
       nextWinnerName = "";
     }
@@ -269,7 +290,7 @@ export async function updateSpeechSession(
         .single();
 
       if (!error && data) {
-        return toHostStateFromRow(data as SpeechStageRow);
+        return toHostStateFromRow(data as SpeechSessionRow);
       }
     } catch {
       // Fall through to memory state
@@ -292,7 +313,7 @@ export async function validateSpeechToken(
   }
 
   const current = await getSpeechSession();
-  if (!tokensMatch(candidate, current.roomToken)) {
+  if (!current.roomToken || !tokensMatch(candidate, current.roomToken)) {
     return { valid: false, session: null, storageMode: current.storageMode };
   }
 
@@ -301,4 +322,24 @@ export async function validateSpeechToken(
     session: toPublicSpeechState(current),
     storageMode: current.storageMode,
   };
+}
+
+export async function loadSpeechCategories(): Promise<SpeechCategoryOption[]> {
+  if (hasSupabaseEnv()) {
+    try {
+      const supabase = await createServerSupabaseClient();
+      const rows = await getCachedCategories(supabase);
+      if (rows.length > 0) {
+        return rows.map((c) => ({ id: c.id, name: c.name, tier: c.tier }));
+      }
+    } catch {
+      // Fall back to static seed below
+    }
+  }
+
+  return CATEGORIES_SEED.map((c, idx) => ({
+    id: idx + 1,
+    name: c.name,
+    tier: c.tier,
+  }));
 }

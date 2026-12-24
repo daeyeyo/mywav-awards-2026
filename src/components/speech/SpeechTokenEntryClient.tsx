@@ -24,7 +24,7 @@ export function SpeechTokenEntryClient({
       return;
     }
     setError(null);
-    router.push(`/speech/${encodeURIComponent(token)}`);
+    router.push(`/speech/invite/${encodeURIComponent(token)}`);
   };
 
   return (
@@ -109,8 +109,7 @@ export function SpeechTokenEntryClient({
         </form>
 
         <p className="text-center text-xs text-zinc-500">
-          Every word you type streams live to the ceremony stage. No send button
-          needed.
+          Every word you type streams live as you type. No send button needed.
         </p>
       </div>
     </div>

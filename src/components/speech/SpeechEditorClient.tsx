@@ -5,6 +5,8 @@ import Link from "next/link";
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import {
   AlertTriangle,
+  Check,
+  Copy,
   Link2Off,
   Lock,
   RotateCcw,
@@ -18,15 +20,17 @@ import {
   countWords,
   getSpeechChannelName,
   type HostStatePayload,
+  type SpeechConnectionState,
   type SpeechSessionPublicState,
   type SpeechUpdatePayload,
-  type StageConnectionState,
 } from "@/lib/speech-protocol";
+import { copyTextToClipboard } from "@/components/speech/useHostSpeechRoom";
 import { cn } from "@/lib/utils";
 
 const THROTTLE_MS = 80;
 const TYPING_IDLE_MS = 1800;
 const UNDO_WINDOW_MS = 5000;
+const VISIBILITY_DEBOUNCE_MS = 300;
 
 interface SpeechEditorClientProps {
   roomToken: string;
@@ -55,6 +59,8 @@ export function SpeechEditorClient({
   const realtimeReady = hasRealtimeEnv && hasPublicSupabaseEnv();
 
   const [isValid, setIsValid] = useState(initialValid);
+  const [endedByHost, setEndedByHost] = useState(!initialValid);
+  const [hadActiveSession] = useState(initialValid);
   const [sessionState, setSessionState] = useState<SpeechSessionPublicState>(
     initialSession ?? {
       activeCategory: "",
@@ -65,11 +71,16 @@ export function SpeechEditorClient({
     }
   );
   const [text, setText] = useState("");
-  const [connectionState, setConnectionState] = useState<StageConnectionState>(
-    realtimeReady ? "connecting" : "disabled"
+  const [connectionState, setConnectionState] = useState<SpeechConnectionState>(
+    !initialValid
+      ? "offline"
+      : realtimeReady
+        ? "connecting"
+        : "disabled"
   );
   const [hostNotice, setHostNotice] = useState<string | null>(null);
   const [undoDraft, setUndoDraft] = useState<string | null>(null);
+  const [copiedSpeech, setCopiedSpeech] = useState(false);
 
   const supabaseRef = useRef<SupabaseClient | null>(null);
   const channelRef = useRef<RealtimeChannel | null>(null);
@@ -84,6 +95,8 @@ export function SpeechEditorClient({
   const typingIdleTimerRef = useRef<number | null>(null);
   const hostNoticeTimerRef = useRef<number | null>(null);
   const undoTimerRef = useRef<number | null>(null);
+  const visibilityTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
   const hydratedDraftRef = useRef(false);
 
   const clearTimers = useCallback(() => {
@@ -135,6 +148,7 @@ export function SpeechEditorClient({
       sentAt: Date.now(),
       isTyping,
       senderId: senderIdRef.current,
+      clearSignal: clearSignalRef.current,
     };
 
     void channel.send({
@@ -181,18 +195,25 @@ export function SpeechEditorClient({
     [sendSpeechUpdate]
   );
 
+  const markEndedByHost = useCallback(() => {
+    clearTimers();
+    setIsValid(false);
+    setEndedByHost(true);
+    setConnectionState("offline");
+    setUndoDraft(null);
+  }, [clearTimers]);
+
   const reverifyToken = useCallback(async () => {
     try {
       const res = await fetch(
         `/api/speech/session?token=${encodeURIComponent(roomToken)}`,
         { cache: "no-store" }
       );
-      if (!res.ok) return;
+      if (!res.ok) return false;
       const data = await res.json();
       if (!data.valid) {
-        setIsValid(false);
-        setConnectionState("offline");
-        return;
+        markEndedByHost();
+        return false;
       }
       if (data.session) {
         const nextSession = data.session as SpeechSessionPublicState;
@@ -209,12 +230,13 @@ export function SpeechEditorClient({
           showTransientNotice("Cleared by host");
         }
       }
+      return true;
     } catch {
       // Ignore transient network errors
+      return true;
     }
-  }, [roomToken, saveDraft, showTransientNotice]);
+  }, [roomToken, markEndedByHost, saveDraft, showTransientNotice]);
 
-  // Keep refs aligned with state
   useEffect(() => {
     isLockedRef.current = sessionState.isLocked;
   }, [sessionState.isLocked]);
@@ -235,7 +257,7 @@ export function SpeechEditorClient({
     }
   }, [isValid, roomToken]);
 
-  // Immediately focus textarea on mount when valid and unlocked
+  // Auto-focus textarea immediately on load when valid and unlocked
   useEffect(() => {
     if (!isValid || sessionState.isLocked) return;
     const id = window.requestAnimationFrame(() => {
@@ -268,9 +290,7 @@ export function SpeechEditorClient({
     channelRef.current = channel;
 
     channel.on("broadcast", { event: SPEECH_EVENTS.SYNC_REQUEST }, () => {
-      if (!isLockedRef.current || latestTextRef.current.length > 0) {
-        sendSpeechUpdate(latestTextRef.current, false);
-      }
+      sendSpeechUpdate(latestTextRef.current, false);
     });
 
     channel.on(
@@ -288,11 +308,16 @@ export function SpeechEditorClient({
         isLockedRef.current = nextLocked;
 
         setSessionState({
-          activeCategory: typeof next.activeCategory === "string" ? next.activeCategory : "",
-          winnerName: typeof next.winnerName === "string" ? next.winnerName : "",
+          activeCategory:
+            typeof next.activeCategory === "string" ? next.activeCategory : "",
+          winnerName:
+            typeof next.winnerName === "string" ? next.winnerName : "",
           isLocked: nextLocked,
           clearSignal: nextSignal,
-          updatedAt: typeof next.updatedAt === "string" ? next.updatedAt : new Date().toISOString(),
+          updatedAt:
+            typeof next.updatedAt === "string"
+              ? next.updatedAt
+              : new Date().toISOString(),
         });
 
         if (nextSignal > prevSignal) {
@@ -307,6 +332,7 @@ export function SpeechEditorClient({
     );
 
     channel.on("broadcast", { event: SPEECH_EVENTS.SESSION_ROTATED }, () => {
+      markEndedByHost();
       void reverifyToken();
     });
 
@@ -337,13 +363,14 @@ export function SpeechEditorClient({
     realtimeReady,
     roomToken,
     clearTimers,
+    markEndedByHost,
     reverifyToken,
     saveDraft,
     sendSpeechUpdate,
     showTransientNotice,
   ]);
 
-  // Monitor browser online/offline transitions
+  // Monitor browser online/offline transitions and visibility/focus resync
   useEffect(() => {
     if (!isValid || !realtimeReady) return;
 
@@ -352,19 +379,47 @@ export function SpeechEditorClient({
     };
     const handleOnline = () => {
       setConnectionState("reconnecting");
-      void reverifyToken().then(() => {
-        if (channelRef.current) {
+      void reverifyToken().then((stillValid) => {
+        if (stillValid && channelRef.current) {
           setConnectionState("connected");
           sendSpeechUpdate(latestTextRef.current, false);
         }
       });
     };
 
+    const scheduleForegroundSync = () => {
+      if (visibilityTimerRef.current !== null) {
+        window.clearTimeout(visibilityTimerRef.current);
+      }
+      visibilityTimerRef.current = window.setTimeout(() => {
+        visibilityTimerRef.current = null;
+        void reverifyToken().then((stillValid) => {
+          if (stillValid && channelRef.current) {
+            sendSpeechUpdate(latestTextRef.current, false);
+          }
+        });
+      }, VISIBILITY_DEBOUNCE_MS);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        scheduleForegroundSync();
+      }
+    };
+
     window.addEventListener("offline", handleOffline);
     window.addEventListener("online", handleOnline);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("focus", scheduleForegroundSync);
     return () => {
+      if (visibilityTimerRef.current !== null) {
+        window.clearTimeout(visibilityTimerRef.current);
+        visibilityTimerRef.current = null;
+      }
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("online", handleOnline);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("focus", scheduleForegroundSync);
     };
   }, [isValid, realtimeReady, reverifyToken, sendSpeechUpdate]);
 
@@ -376,11 +431,14 @@ export function SpeechEditorClient({
       if (undoTimerRef.current !== null) {
         window.clearTimeout(undoTimerRef.current);
       }
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
     };
   }, []);
 
   const handleTextChange = (nextValue: string) => {
-    if (sessionState.isLocked) return;
+    if (endedByHost || sessionState.isLocked) return;
     setText(nextValue);
     latestTextRef.current = nextValue;
     saveDraft(nextValue, clearSignalRef.current);
@@ -395,7 +453,7 @@ export function SpeechEditorClient({
   };
 
   const handleClearDraft = () => {
-    if (sessionState.isLocked) return;
+    if (endedByHost || sessionState.isLocked) return;
     const previous = latestTextRef.current;
     if (!previous) return;
 
@@ -418,7 +476,7 @@ export function SpeechEditorClient({
   };
 
   const handleUndoClear = () => {
-    if (undoDraft === null || sessionState.isLocked) return;
+    if (endedByHost || undoDraft === null || sessionState.isLocked) return;
     const restored = undoDraft;
     setUndoDraft(null);
     if (undoTimerRef.current !== null) {
@@ -433,25 +491,40 @@ export function SpeechEditorClient({
     textareaRef.current?.focus();
   };
 
+  const handleCopyMySpeech = async () => {
+    if (!text.trim()) return;
+    const ok = await copyTextToClipboard(text);
+    if (!ok) return;
+    setCopiedSpeech(true);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedSpeech(false);
+      copyTimerRef.current = null;
+    }, 1800);
+  };
+
   const wordCount = useMemo(() => countWords(text), [text]);
 
-  if (!isValid) {
+  if (!hadActiveSession && endedByHost) {
     return (
       <div className="min-h-[100dvh] bg-[#060609] text-zinc-100 flex flex-col items-center justify-center px-5 py-10">
         <div className="w-full max-w-md rounded-3xl border border-white/[0.1] bg-[#0E0E13] p-8 text-center space-y-4">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-white/[0.12] bg-white/[0.04]">
             <Link2Off className="h-5 w-5 text-zinc-300" />
           </div>
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/30 bg-rose-500/12 px-3 py-1 text-[11px] font-medium text-rose-200">
+            <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+            <span>Ended by Host</span>
+          </div>
           <div className="space-y-1.5">
-            <p className="font-mono text-[10px] uppercase tracking-[0.26em] text-zinc-500">
-              MYWAV Awards 2026
-            </p>
             <h1 className="font-display text-2xl font-bold text-white">
-              Link Expired
+              Speech Link Closed
             </h1>
             <p className="text-sm text-zinc-400">
-              This winner speech link is invalid or has been rotated by the host.
-              Ask the host for a fresh link to continue.
+              This invite link has ended or is invalid. Ask the host for a new
+              winner speech link if you still need to type.
             </p>
           </div>
           <Link
@@ -465,12 +538,12 @@ export function SpeechEditorClient({
     );
   }
 
-  const statusMeta = sessionState.isLocked
+  const statusMeta = endedByHost
     ? {
-        label: "Locked by Host",
-        dot: "bg-zinc-400",
-        pill: "border-white/[0.16] bg-white/[0.08] text-zinc-200",
-        icon: Lock,
+        label: "Ended by Host",
+        dot: "bg-rose-400",
+        pill: "border-rose-400/30 bg-rose-500/12 text-rose-200",
+        icon: Link2Off,
       }
     : connectionState === "connected"
       ? {
@@ -539,10 +612,10 @@ export function SpeechEditorClient({
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
             <span>
               Supabase Realtime env vars are missing. Your draft works locally,
-              but live streaming to the stage is paused until{" "}
+              but live streaming is paused until{" "}
               <code className="font-mono">NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
               <code className="font-mono">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>{" "}
-              are set.
+              are configured.
             </span>
           </div>
         )}
@@ -568,12 +641,27 @@ export function SpeechEditorClient({
           </div>
         )}
 
-        {sessionState.isLocked && (
+        {endedByHost && (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-100">
+            <span>
+              This speech session was ended by the host. Your words are kept
+              read-only below so you can copy them.
+            </span>
+            <Link
+              href="/speech"
+              className="inline-flex items-center justify-center rounded-lg border border-white/[0.16] bg-white/[0.08] px-3 py-1.5 text-[11px] font-medium text-white transition hover:bg-white/[0.14]"
+            >
+              Enter Another Code
+            </Link>
+          </div>
+        )}
+
+        {!endedByHost && sessionState.isLocked && (
           <div className="flex items-center justify-center gap-2 rounded-xl border border-white/[0.12] bg-white/[0.04] px-4 py-2.5 text-xs text-zinc-300">
             <Lock className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
             <span>
-              Typing is currently paused by the host. Your words remain visible
-              on stage.
+              Typing is currently paused by the host. Your words remain saved
+              with the host.
             </span>
           </div>
         )}
@@ -583,14 +671,16 @@ export function SpeechEditorClient({
             ref={textareaRef}
             value={text}
             onChange={(e) => handleTextChange(e.target.value)}
-            disabled={sessionState.isLocked}
+            disabled={endedByHost || sessionState.isLocked}
             dir="auto"
             autoCorrect="on"
             spellCheck
             placeholder={
-              sessionState.isLocked
-                ? "Typing is locked by the host."
-                : "Start typing your acceptance speech here — every word appears live on stage..."
+              endedByHost
+                ? "This session has been ended by the host."
+                : sessionState.isLocked
+                  ? "Typing is paused by the host."
+                  : "Start typing your acceptance speech here — every word appears live as you type..."
             }
             aria-label="Live acceptance speech editor"
             className="w-full flex-1 min-h-[52dvh] sm:min-h-[58dvh] resize-none bg-transparent p-5 sm:p-7 text-lg sm:text-2xl leading-relaxed tracking-[-0.01em] text-zinc-50 placeholder:text-zinc-600 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 [unicode-bidi:plaintext]"
@@ -600,7 +690,7 @@ export function SpeechEditorClient({
         {/* Footer Action Bar */}
         <footer className="flex flex-wrap items-center justify-between gap-3 pb-[env(safe-area-inset-bottom)] pt-1">
           <p className="text-xs text-zinc-500">
-            Live on stage ·{" "}
+            {endedByHost ? "Session ended" : "Streaming live"} ·{" "}
             <span className="font-mono tabular-nums text-zinc-300">
               {wordCount} {wordCount === 1 ? "word" : "words"}
             </span>{" "}
@@ -608,25 +698,43 @@ export function SpeechEditorClient({
           </p>
 
           <div className="flex items-center gap-2">
-            {undoDraft !== null && !sessionState.isLocked && (
+            {endedByHost ? (
               <button
                 type="button"
-                onClick={handleUndoClear}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.18] bg-white/[0.08] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-white/[0.14]"
+                onClick={() => void handleCopyMySpeech()}
+                disabled={!text.trim()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.16] bg-white/[0.08] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-white/[0.14] disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Undo Clear</span>
+                {copiedSpeech ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                <span>{copiedSpeech ? "Copied" : "Copy My Speech"}</span>
               </button>
+            ) : (
+              <>
+                {undoDraft !== null && !sessionState.isLocked && (
+                  <button
+                    type="button"
+                    onClick={handleUndoClear}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.18] bg-white/[0.08] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-white/[0.14]"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Undo Clear</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleClearDraft}
+                  disabled={sessionState.isLocked || text.length === 0}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.03] px-3.5 py-2 text-xs font-medium text-zinc-300 transition hover:border-white/[0.2] hover:bg-white/[0.08] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Clear My Draft</span>
+                </button>
+              </>
             )}
-            <button
-              type="button"
-              onClick={handleClearDraft}
-              disabled={sessionState.isLocked || text.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.03] px-3.5 py-2 text-xs font-medium text-zinc-300 transition hover:border-white/[0.2] hover:bg-white/[0.08] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>Clear My Draft</span>
-            </button>
           </div>
         </footer>
       </main>

@@ -1009,7 +1009,7 @@ INSERT INTO public.speech_stage_session (
 )
 VALUES (
   1,
-  substring(replace(gen_random_uuid()::text, '-', '') from 1 for 12),
+  '',
   '',
   '',
   false,

@@ -34,6 +34,7 @@ interface HeaderProps {
   settings: SiteSettings;
   effectivePhase: EventPhase;
   session: SessionContextData;
+  canAccessSpeechDesk?: boolean;
   ownerPreviewActive?: boolean;
   ownerPreviewViaEnv?: boolean;
   realPhaseLabel?: string;
@@ -43,6 +44,7 @@ export function Header({
   settings,
   effectivePhase,
   session,
+  canAccessSpeechDesk,
   ownerPreviewActive = false,
   ownerPreviewViaEnv = false,
   realPhaseLabel = "Nomination Review",
@@ -85,10 +87,9 @@ export function Header({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mobileOpen]);
 
-  // Hide global header & mobile dock on presenter stages and zero-login winner editor
+  // Hide global header & mobile dock on presenter view and speech routes
   if (
     pathname?.startsWith("/live") ||
-    pathname?.startsWith("/stage") ||
     pathname?.startsWith("/speech")
   ) {
     return null;
@@ -172,6 +173,7 @@ export function Header({
 
   const isAuthenticated = Boolean(session?.isAuthenticated);
   const isAdmin = Boolean(session?.isAdmin);
+  const showSpeechDesk = canAccessSpeechDesk ?? isAdmin;
   const isVerifiedMember = Boolean(session?.isVerifiedMember);
   const availableTickets = checkinWallet?.available_tickets ?? 0;
   const hasUnclaimedTicket =
@@ -190,8 +192,10 @@ export function Header({
       ? [
           { href: "/admin", label: "Admin", icon: ShieldCheck },
           { href: "/live", label: "Live Stage", icon: Radio },
-          { href: "/stage", label: "Speech Stage", icon: MessageSquareText },
         ]
+      : []),
+    ...(showSpeechDesk
+      ? [{ href: "/speech/host", label: "Speech Desk", icon: MessageSquareText }]
       : []),
   ];
 

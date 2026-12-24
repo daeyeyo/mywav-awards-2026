@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         valid: false,
-        reason: "expired_or_invalid",
+        reason: "ended_or_invalid",
       },
       { headers: { "Cache-Control": "no-store" } }
     );
@@ -108,6 +108,14 @@ export async function PATCH(request: NextRequest) {
 
   if (input.clearScreen !== undefined) {
     patch.clearScreen = Boolean(input.clearScreen);
+  }
+
+  if (input.generateInvite !== undefined) {
+    patch.generateInvite = Boolean(input.generateInvite);
+  }
+
+  if (input.revokeInvite !== undefined) {
+    patch.revokeInvite = Boolean(input.revokeInvite);
   }
 
   if (input.rotateToken !== undefined) {

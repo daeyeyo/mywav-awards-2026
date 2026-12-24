@@ -7,7 +7,6 @@ export function Footer() {
 
   if (
     pathname?.startsWith("/live") ||
-    pathname?.startsWith("/stage") ||
     pathname?.startsWith("/speech")
   ) {
     return null;

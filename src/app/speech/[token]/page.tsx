@@ -1,27 +1,18 @@
-import { SpeechEditorClient } from "@/components/speech/SpeechEditorClient";
-import { validateSpeechToken } from "@/lib/speech-store";
-import { hasPublicSupabaseEnv } from "@/lib/supabase/client";
+import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-interface SpeechTokenPageProps {
+interface SpeechTokenRedirectPageProps {
   params: Promise<{ token: string }>;
 }
 
-export default async function SpeechTokenPage({
+export default async function SpeechTokenRedirectPage({
   params,
-}: SpeechTokenPageProps) {
+}: SpeechTokenRedirectPageProps) {
   const { token } = await params;
-  const decodedToken = decodeURIComponent(token || "").trim();
-  const hasRealtimeEnv = hasPublicSupabaseEnv();
-  const validation = await validateSpeechToken(decodedToken);
-
-  return (
-    <SpeechEditorClient
-      roomToken={decodedToken}
-      initialValid={validation.valid}
-      initialSession={validation.session}
-      hasRealtimeEnv={hasRealtimeEnv}
-    />
-  );
+  const decoded = decodeURIComponent(token || "").trim();
+  if (!decoded) {
+    redirect("/speech");
+  }
+  redirect(`/speech/invite/${encodeURIComponent(decoded)}`);
 }

@@ -17,6 +17,7 @@ import {
   GitMerge,
   Loader2,
   MessageSquare,
+  MessageSquareText,
   PauseCircle,
   Plus,
   Radio,
@@ -47,6 +48,7 @@ import {
 } from "@/lib/time";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { InterimResultsTab } from "@/components/admin/InterimResultsTab";
+import { HostSpeechDeskClient } from "@/components/speech/HostSpeechDeskClient";
 import { PageReveal } from "@/components/motion/PageReveal";
 import { SegmentedControl } from "@/components/motion/SegmentedControl";
 import { cn } from "@/lib/utils";
@@ -114,7 +116,7 @@ interface AdminDashboardClientProps {
   initialSettings: SiteSettings;
 }
 
-type AdminTab = "TALLY" | "MERGE" | "POLISH" | "NOTES" | "RESULTS";
+type AdminTab = "TALLY" | "MERGE" | "POLISH" | "NOTES" | "RESULTS" | "SPEECH";
 type PolishFilter = "ALL" | "NEEDS_TOP_5" | "READY" | "HAS_INELIGIBLE";
 
 export function AdminDashboardClient({
@@ -1338,7 +1340,23 @@ export function AdminDashboardClient({
             Admin Eligibility Review &amp; Voting Deployment
           </h1>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/speech/host"
+            className="btn-glass inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold focus-ring"
+          >
+            <MessageSquareText className="h-4 w-4 text-gold-300" />
+            Host Speech Desk
+          </Link>
+          <Link
+            href="/speech/live"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-glass inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold focus-ring"
+          >
+            <ExternalLink className="h-3.5 w-3.5 text-zinc-300" />
+            Live Speech Tab
+          </Link>
           <Link
             href="/live"
             className="inline-flex items-center gap-2 rounded-full border border-gold-400/40 bg-gold-500/15 px-4 py-2 text-xs font-bold text-gold-300 hover:bg-gold-500/25 pressable focus-ring"
@@ -1874,11 +1892,32 @@ export function AdminDashboardClient({
                 label: "Tab 5 · Interim Voting Results",
                 icon: BarChart3,
               },
+              {
+                value: "SPEECH",
+                label: "Tab 6 · Winner Speech Desk",
+                icon: MessageSquareText,
+              },
             ]}
           />
         </div>
 
-        {loadingMod ? (
+        {activeTab === "SPEECH" ? (
+          <motion.div
+            key="SPEECH"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: DURATIONS.fast, ease: MAC_EASE }}
+          >
+            <HostSpeechDeskClient
+              embedded
+              categories={categories.map((c) => ({
+                id: c.id,
+                name: c.name,
+                tier: c.tier,
+              }))}
+            />
+          </motion.div>
+        ) : loadingMod ? (
           <div className="grid gap-4 md:grid-cols-2">
             {[0, 1, 2, 3].map((i) => (
               <div
