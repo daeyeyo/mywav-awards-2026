@@ -5,7 +5,11 @@ import { usePathname } from "next/navigation";
 export function Footer() {
   const pathname = usePathname();
 
-  if (pathname?.startsWith("/live")) {
+  if (
+    pathname?.startsWith("/live") ||
+    pathname?.startsWith("/stage") ||
+    pathname?.startsWith("/speech")
+  ) {
     return null;
   }
 

@@ -3,10 +3,12 @@ import { NextResponse, type NextRequest } from "next/server";
 
 export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
-  // Never intercept OAuth callback (keep PKCE cookies intact) or public image proxy
+  // Never intercept OAuth callback (keep PKCE cookies intact), public image proxy, or zero-login winner speech pages
   if (
     pathname.startsWith("/auth/callback") ||
-    pathname.startsWith("/api/image-proxy")
+    pathname.startsWith("/api/image-proxy") ||
+    pathname === "/speech" ||
+    pathname.startsWith("/speech/")
   ) {
     return NextResponse.next();
   }

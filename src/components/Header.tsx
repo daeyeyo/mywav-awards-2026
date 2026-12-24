@@ -13,6 +13,7 @@ import {
   LogOut,
   Megaphone,
   Menu,
+  MessageSquareText,
   Radio,
   ShieldCheck,
   Ticket,
@@ -84,8 +85,12 @@ export function Header({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mobileOpen]);
 
-  // Hide global header & mobile dock on /live presenter stage for clean 16:9 Discord screen-share
-  if (pathname?.startsWith("/live")) {
+  // Hide global header & mobile dock on presenter stages and zero-login winner editor
+  if (
+    pathname?.startsWith("/live") ||
+    pathname?.startsWith("/stage") ||
+    pathname?.startsWith("/speech")
+  ) {
     return null;
   }
 
@@ -185,6 +190,7 @@ export function Header({
       ? [
           { href: "/admin", label: "Admin", icon: ShieldCheck },
           { href: "/live", label: "Live Stage", icon: Radio },
+          { href: "/stage", label: "Speech Stage", icon: MessageSquareText },
         ]
       : []),
   ];

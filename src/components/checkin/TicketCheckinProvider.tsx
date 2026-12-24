@@ -176,7 +176,9 @@ export function TicketCheckinProvider({
       claimedToday ||
       suppressToday ||
       disableAutoPopup ||
-      pathname?.startsWith("/live")
+      pathname?.startsWith("/live") ||
+      pathname?.startsWith("/stage") ||
+      pathname?.startsWith("/speech")
     ) {
       return;
     }
